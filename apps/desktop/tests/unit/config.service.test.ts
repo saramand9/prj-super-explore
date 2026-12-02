@@ -64,15 +64,16 @@ describe('configuration recovery', () => {
   });
 
   it('recovers a damaged workspace from the newest valid backup', async () => {
+    const backup = savedSpace();
+    backup.right.tabs = [{ path: 'D:\\Documents', label: 'Documents', initialPath: 'D:', pinned: true }];
     await mkdir(join(configDir, 'backups'));
-    await writeFile(
-      join(configDir, 'backups', 'spaces.json.2025.autosave.bak'),
-      JSON.stringify([savedSpace()]),
-    );
+    await writeFile(join(configDir, 'backups', 'spaces.json.2025.autosave.bak'), JSON.stringify([backup]));
     await writeFile(join(configDir, 'spaces.json'), '[null]');
     const config = new ConfigService();
     config.init();
-    expect(config.getSpaces()).toEqual([savedSpace()]);
+    expect(config.getSpaces()).toEqual([
+      { ...backup, right: { ...backup.right, tabs: [{ ...backup.right.tabs[0], initialPath: 'D:\\' }] } },
+    ]);
     config.saveSpaces([savedSpace('recovered')]);
     expect(JSON.parse(await readFile(join(configDir, 'spaces.json'), 'utf8'))[0].id).toBe('recovered');
   });

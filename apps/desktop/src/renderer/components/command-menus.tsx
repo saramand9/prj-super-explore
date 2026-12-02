@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Check } from 'lucide-react';
 import { runCommand } from './file-commands';
-import type { CommandItem, MainMenu } from './main-menu-model';
+import type { CommandItem, MainMenuEntry } from './main-menu-model';
 
-function useMenuControls(menuCount: number) {
+function useMenuControls(menus: MainMenuEntry[]) {
   const [open, setOpen] = useState<number | null>(null);
   const [current, setCurrent] = useState(0);
   const root = useRef<HTMLDivElement>(null);
@@ -46,16 +46,17 @@ function useMenuControls(menuCount: number) {
     }
     if (['ArrowLeft', 'ArrowRight'].includes(event.key)) {
       event.preventDefault();
+      const menuCount = menus.length;
       const next = (current + (event.key === 'ArrowRight' ? 1 : -1) + menuCount) % menuCount;
       setCurrent(next);
       triggers.current[next]?.focus();
-      if (open !== null) setOpen(next);
+      if (open !== null) setOpen('groups' in menus[next] ? next : null);
       return;
     }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
     if (open === null) {
-      setOpen(current);
+      if ('groups' in menus[current]) setOpen(current);
       return;
     }
     const items = [
@@ -73,10 +74,8 @@ function useMenuControls(menuCount: number) {
   return { root, triggers, open, current, setCurrent, setOpen, close, navigate };
 }
 
-export function CommandMenus({ menus }: { menus: MainMenu[] }) {
-  const { root, triggers, open, current, setCurrent, setOpen, close, navigate } = useMenuControls(
-    menus.length,
-  );
+export function CommandMenus({ menus }: { menus: MainMenuEntry[] }) {
+  const { root, triggers, open, current, setCurrent, setOpen, close, navigate } = useMenuControls(menus);
   return (
     <div ref={root} className="command-menus" role="menubar" aria-label="主菜单" onKeyDown={navigate}>
       {menus.map((menu, index) => (
@@ -87,25 +86,30 @@ export function CommandMenus({ menus }: { menus: MainMenu[] }) {
             }}
             role="menuitem"
             className="command-menus__trigger"
-            aria-haspopup="menu"
-            aria-expanded={open === index}
-            aria-controls={`main-menu-${menu.id}`}
+            aria-haspopup={'groups' in menu ? 'menu' : 'dialog'}
+            aria-expanded={'groups' in menu ? open === index : undefined}
+            aria-controls={'groups' in menu ? `main-menu-${menu.id}` : undefined}
             tabIndex={current === index ? 0 : -1}
             onFocus={() => setCurrent(index)}
             onPointerEnter={() => {
               if (open !== null) {
-                setOpen(index);
+                setOpen('groups' in menu ? index : null);
                 setCurrent(index);
               }
             }}
             onClick={() => {
               setCurrent(index);
-              setOpen(open === index ? null : index);
+              if ('openDialog' in menu) {
+                setOpen(null);
+                menu.openDialog();
+              } else {
+                setOpen(open === index ? null : index);
+              }
             }}
           >
             {menu.label}
           </button>
-          {open === index && (
+          {'groups' in menu && open === index && (
             <div
               id={`main-menu-${menu.id}`}
               role="menu"
@@ -113,10 +117,17 @@ export function CommandMenus({ menus }: { menus: MainMenu[] }) {
               className="command-menu solid-elevated-surface"
             >
               {menu.groups.map((group) => (
-                <div className="command-menu__group" role="group" aria-label={group.label} key={group.label}>
-                  <div className="command-menu__caption" aria-hidden="true">
-                    {group.label}
-                  </div>
+                <div
+                  className="command-menu__group"
+                  role="group"
+                  aria-label={group.label || undefined}
+                  key={group.label}
+                >
+                  {group.label && (
+                    <div className="command-menu__caption" aria-hidden="true">
+                      {group.label}
+                    </div>
+                  )}
                   {group.items.map((item) => (
                     <MenuCommand
                       key={item.id}

@@ -7,8 +7,8 @@ import { ipc } from '../../../framework/bridge/ipc-client';
 import { useLayoutStore } from '../../../framework/store/layout-store';
 import { pluginManager, showNotification } from '../../../framework/plugin-system';
 import {
-  AlertTriangle,
-  ArrowUp,
+  ArrowLeft,
+  ArrowRight,
   ArrowUpRight,
   FolderOpen,
   FolderPlus,
@@ -42,7 +42,6 @@ const DIR_SIZE_VISIBLE_OVERSCAN = 12;
 const DIR_SIZE_INITIAL_ROWS = 36;
 const DIR_SIZE_IDLE_DELAY = 240;
 const FILE_ROW_HEIGHT = 30;
-const SELECTION_ACTION_BAR_DELAY_MS = 280;
 
 function normalizePathForCompare(path: string): string {
   return path
@@ -66,37 +65,24 @@ function parentPathOf(path: string): string | null {
   return parent || null;
 }
 
-function getDirectoryErrorCopy(errorInfo: IpcErrorInfo | null): { title: string; message: string } {
+function getDirectoryErrorTitle(errorInfo: IpcErrorInfo | null): string {
   switch (errorInfo?.code) {
     case 'FILE_NOT_FOUND':
-      return {
-        title: '路径不可用',
-        message: '这个位置不存在，可能已被删除、重命名或移动。',
-      };
+      return '路径不可用';
     case 'PERMISSION_DENIED':
-      return {
-        title: '没有访问权限',
-        message: '当前用户没有权限打开这个位置。',
-      };
+      return '没有访问权限';
     case 'PATH_TOO_LONG':
-      return {
-        title: '路径过长',
-        message: '系统无法访问这个过长的路径。',
-      };
+      return '路径过长';
     default:
-      return {
-        title: '目录暂时无法打开',
-        message: '请重试，或选择其他文件夹继续浏览。',
-      };
+      return '目录暂时无法打开';
   }
 }
 
-function getDirectoryErrorDetails(errorInfo: IpcErrorInfo | null, error: string): string | null {
-  if (errorInfo?.details) return errorInfo.details;
-  return errorInfo ? null : error;
-}
-
 export function FileList({ side }: FileListProps) {
+  const targetSide = side === 'left' ? 'right' : 'left';
+  const targetLabel = targetSide === 'right' ? '右侧' : '左侧';
+  const targetPath = useFileStore((s) => (s[targetSide].error ? null : s[targetSide].path));
+  const isDualPane = useLayoutStore((s) => s.layout.mode === 'dual');
   const containerRef = useRef<HTMLDivElement>(null);
   const entries = useFilteredEntries(side);
   const path = useFileStore((s) => s[side].path);
@@ -130,8 +116,6 @@ export function FileList({ side }: FileListProps) {
   const [dropFlashPath, setDropFlashPath] = useState<string | null>(null);
   const lastBackspaceRef = useRef<string | null>(null);
   const [disableHover, setDisableHover] = useState(false);
-  const selectionActionsTimerRef = useRef<number | null>(null);
-  const [selectionActionsVisible, setSelectionActionsVisible] = useState(false);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -376,10 +360,9 @@ export function FileList({ side }: FileListProps) {
         await showAlert('请先启用双栏，并在另一侧打开目标文件夹。');
         return;
       }
-      const other = side === 'left' ? 'right' : 'left';
-      const dest = useFileStore.getState()[other].path;
+      const dest = useFileStore.getState()[targetSide].path;
       if (!dest) {
-        await showAlert(`请先在${other === 'left' ? '左' : '右'}侧打开目标文件夹。`);
+        await showAlert(`请先在${targetLabel}打开目标文件夹。`);
         return;
       }
       try {
@@ -393,13 +376,22 @@ export function FileList({ side }: FileListProps) {
         );
         await reportFileOperationResult(isCopy ? 'Copy' : 'Move', result);
         refresh(side);
-        useFileStore.getState().refresh(other);
+        refresh(targetSide);
         return result;
       } catch (err: any) {
         await showAlert(`${mode === 'copy' ? '复制' : '移动'}失败：${err.message}`, 'error');
       }
     },
-    [side, refresh, chooseConflictStrategy, showAlert, runFileOperation, reportFileOperationResult],
+    [
+      side,
+      targetSide,
+      targetLabel,
+      refresh,
+      chooseConflictStrategy,
+      showAlert,
+      runFileOperation,
+      reportFileOperationResult,
+    ],
   );
 
   const getContextPaths = useCallback(() => {
@@ -528,31 +520,6 @@ export function FileList({ side }: FileListProps) {
     // entries/clearSelection 故意不放 deps，只在 filterText/path 变化时触发
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filterText, path]);
-
-  useEffect(() => {
-    if (selectionActionsTimerRef.current !== null) {
-      window.clearTimeout(selectionActionsTimerRef.current);
-      selectionActionsTimerRef.current = null;
-    }
-
-    if (selected.size === 0) {
-      setSelectionActionsVisible(false);
-      return;
-    }
-
-    setSelectionActionsVisible(false);
-    selectionActionsTimerRef.current = window.setTimeout(() => {
-      setSelectionActionsVisible(true);
-      selectionActionsTimerRef.current = null;
-    }, SELECTION_ACTION_BAR_DELAY_MS);
-
-    return () => {
-      if (selectionActionsTimerRef.current !== null) {
-        window.clearTimeout(selectionActionsTimerRef.current);
-        selectionActionsTimerRef.current = null;
-      }
-    };
-  }, [selected, path]);
 
   const getScrollElement = useCallback(() => containerRef.current, []);
   const estimateRowSize = useCallback(() => FILE_ROW_HEIGHT, []);
@@ -739,12 +706,6 @@ export function FileList({ side }: FileListProps) {
 
   const handleRowDoubleClick = useCallback(
     (entry: FileEntry) => {
-      if (selectionActionsTimerRef.current !== null) {
-        window.clearTimeout(selectionActionsTimerRef.current);
-        selectionActionsTimerRef.current = null;
-      }
-      setSelectionActionsVisible(false);
-
       if (entry.isDirectory) {
         clearSelection(side);
         navigateToPath(entry.path);
@@ -890,8 +851,9 @@ export function FileList({ side }: FileListProps) {
           } else if (state.path) {
             // 返回上层目录，记录来源
             const originPath = state.path;
+            const parent = parentPathOf(originPath);
+            if (!parent) break;
             lastBackspaceRef.current = originPath;
-            const parent = state.path.split(/[/\\]/).slice(0, -1).join('\\') || state.path.slice(0, 2) + '\\';
             navigateToPath(parent).then(() => {
               const entries = useFileStore.getState()[side].entries;
               const target = entries.find((e) => e.path === originPath);
@@ -1172,60 +1134,43 @@ export function FileList({ side }: FileListProps) {
   }
 
   if (error) {
-    const copy = getDirectoryErrorCopy(errorInfo);
     const errorPath = errorInfo?.path ?? path;
     const parentPath = errorPath ? parentPathOf(errorPath) : null;
-    const details = getDirectoryErrorDetails(errorInfo, error);
+    const actionClass =
+      'rounded px-[6px] py-0.5 text-text-secondary hover:bg-surface-lighter hover:text-text-primary focus-visible:outline-accent';
 
     return (
-      <div className="h-full flex items-center justify-center px-6 text-sm text-center">
-        <div className="max-w-[560px]">
-          <div className="mx-auto mb-3 flex h-9 w-9 items-center justify-center rounded bg-red-500/10 text-red-300">
-            <AlertTriangle className="h-5 w-5" />
-          </div>
-          <div className="text-text-primary font-medium mb-1">{copy.title}</div>
-          <div className="text-text-secondary mb-3">{copy.message}</div>
-          {errorPath && (
-            <div
-              className="mx-auto mb-4 max-w-[min(520px,80vw)] select-text break-all rounded border border-border/40 bg-surface-lighter/40 px-2 py-1.5 text-xs text-text-muted"
-              title={errorPath}
-            >
-              {errorPath}
-            </div>
-          )}
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            {parentPath && (
-              <button
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-accent/20 hover:bg-accent/40 text-text-primary rounded text-xs transition-colors"
-                onClick={handleNavigateToErrorParent}
-              >
-                <ArrowUp className="w-3.5 h-3.5" />
-                转到上一级
-              </button>
-            )}
+      <div
+        data-testid="directory-error"
+        className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 border-b border-l-2 border-border border-l-[color:var(--yellow)] bg-surface-light px-3 py-1 text-xs"
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+        }}
+      >
+        <span
+          role="alert"
+          className="min-w-0 truncate font-semibold text-[color:var(--yellow)]"
+          title={error}
+        >
+          {getDirectoryErrorTitle(errorInfo)}
+        </span>
+        <div className="ml-auto flex flex-wrap items-center gap-[4px]">
+          {parentPath && (
             <button
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-surface-lighter hover:bg-white/10 text-text-primary rounded text-xs transition-colors"
-              onClick={handleOpenFolder}
+              type="button"
+              className={actionClass}
+              aria-label="转到上一级"
+              onClick={handleNavigateToErrorParent}
             >
-              <FolderOpen className="w-3.5 h-3.5" />
-              选择文件夹
+              上一级
             </button>
-            <button
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-surface-lighter hover:bg-white/10 text-text-primary rounded text-xs transition-colors"
-              onClick={() => refresh(side)}
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              重试
-            </button>
-          </div>
-          {details && (
-            <details className="mt-4 text-left text-xs text-text-muted">
-              <summary className="inline cursor-pointer hover:text-text-secondary">技术细节</summary>
-              <div className="mt-2 max-h-24 overflow-auto whitespace-pre-wrap break-words rounded border border-border/30 bg-surface-lighter/30 px-2 py-1.5">
-                {details}
-              </div>
-            </details>
           )}
+          <button type="button" className={actionClass} aria-label="选择文件夹" onClick={handleOpenFolder}>
+            换目录
+          </button>
+          <button type="button" className={actionClass} onClick={() => refresh(side)}>
+            重试
+          </button>
         </div>
       </div>
     );
@@ -1258,12 +1203,17 @@ export function FileList({ side }: FileListProps) {
     );
   }
 
+  const statusText = selected.size > 0 ? `已选 ${selected.size} 项` : `共 ${entries.length} 项`;
+  const copyLabel = `复制到${targetLabel}`;
+  const moveLabel = `移动到${targetLabel}`;
+  const MoveIcon = targetSide === 'right' ? ArrowRight : ArrowLeft;
+
   return (
     <>
-      <div className="relative h-full">
+      <div className="file-list flex h-full min-w-0 flex-col">
         <div
           ref={containerRef}
-          className={`file-table h-full overflow-auto ${selected.size > 0 && selectionActionsVisible ? 'pb-10' : ''}`}
+          className="file-table min-h-0 flex-1 overflow-auto"
           onContextMenu={(e) => {
             if (
               e.target === containerRef.current ||
@@ -1339,36 +1289,52 @@ export function FileList({ side }: FileListProps) {
           )}
         </div>
 
-        {selected.size > 0 && selectionActionsVisible && (
-          <div
-            data-testid="selection-action-bar"
-            className="selection-action-bar absolute bottom-2 left-2 right-2 z-20 flex h-8 items-center gap-2 rounded border border-border-strong px-2 text-xs shadow-lg"
-          >
-            <span className="whitespace-nowrap text-text-primary font-medium">{selected.size} 项已选中</span>
-            <span className="flex-1" />
+        <div
+          data-testid="file-list-status"
+          className="flex h-8 shrink-0 items-center gap-[4px] border-t border-border bg-surface-light px-[6px] text-xs text-text-secondary"
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+          }}
+        >
+          <span className="min-w-0 flex-1 truncate tabular-nums" role="status" title={statusText}>
+            {statusText}
+          </span>
+          {selected.size > 0 && isDualPane && targetPath && (
+            <>
+              <button
+                type="button"
+                aria-label={copyLabel}
+                title={`${copyLabel} (F5)\n${targetPath}`}
+                className="inline-flex shrink-0 items-center gap-[4px] rounded bg-accent/10 px-[6px] py-1 text-text-primary hover:bg-accent/25 focus-visible:outline-accent"
+                onClick={() => transferSelection('copy')}
+              >
+                <Copy size={14} aria-hidden="true" />
+                <span className="file-list-status-action-label whitespace-nowrap">{copyLabel}</span>
+              </button>
+              <button
+                type="button"
+                aria-label={moveLabel}
+                title={`${moveLabel} (F6)\n${targetPath}`}
+                className="inline-flex shrink-0 items-center gap-[4px] rounded px-[6px] py-1 hover:bg-surface-lighter hover:text-text-primary focus-visible:outline-accent"
+                onClick={() => transferSelection('move')}
+              >
+                <MoveIcon size={14} aria-hidden="true" />
+                <span className="file-list-status-action-label whitespace-nowrap">{moveLabel}</span>
+              </button>
+            </>
+          )}
+          {selected.size > 0 && (
             <button
-              className="inline-flex items-center gap-1 rounded px-2 py-1 text-text-secondary hover:bg-accent/15 hover:text-text-primary transition-colors"
-              onClick={() => transferSelection('copy')}
-            >
-              <Copy className="h-3.5 w-3.5" />
-              复制到另一侧
-            </button>
-            <button
-              className="inline-flex items-center gap-1 rounded px-2 py-1 text-text-secondary hover:bg-accent/15 hover:text-text-primary transition-colors"
-              onClick={() => transferSelection('move')}
-            >
-              <ArrowRightLeft className="h-3.5 w-3.5" />
-              移动到另一侧
-            </button>
-            <button
-              className="inline-flex items-center rounded p-1 text-text-muted hover:bg-white/5 hover:text-text-primary transition-colors"
-              onClick={() => clearSelection(side)}
+              type="button"
+              aria-label="清除选择"
               title="清除选择"
+              className="inline-flex shrink-0 items-center rounded px-[4px] py-1 hover:bg-surface-lighter hover:text-text-primary focus-visible:outline-accent"
+              onClick={() => clearSelection(side)}
             >
-              <X className="h-3.5 w-3.5" />
+              <X size={14} aria-hidden="true" />
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* 内联输入框（代替 prompt()） */}

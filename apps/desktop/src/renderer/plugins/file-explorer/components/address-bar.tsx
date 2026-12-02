@@ -1,5 +1,6 @@
 import { useCallback, useState, useRef, useEffect } from 'react';
 import { ExternalLink, Home, Pencil } from 'lucide-react';
+import { normalizeWindowsDriveRoot } from '@explore/shared';
 import { useFileStore } from '../store';
 import { useLayoutStore } from '../../../framework/store/layout-store';
 import { ipc } from '../../../framework/bridge/ipc-client';
@@ -8,10 +9,6 @@ interface AddressBarProps {
   side: 'left' | 'right';
   pathOverride?: string | null;
   onNavigate?: (path: string) => void;
-}
-
-function naturalName(fullPath: string): string {
-  return '起点';
 }
 
 export function AddressBar({ side, pathOverride, onNavigate }: AddressBarProps) {
@@ -38,9 +35,10 @@ export function AddressBar({ side, pathOverride, onNavigate }: AddressBarProps) 
 
   const handleNavigate = useCallback(
     (targetPath: string) => {
-      navigateTo(side, targetPath);
-      syncLayout(targetPath);
-      onNavigate?.(targetPath);
+      const directory = normalizeWindowsDriveRoot(targetPath);
+      navigateTo(side, directory);
+      syncLayout(directory);
+      onNavigate?.(directory);
     },
     [side, navigateTo, syncLayout, onNavigate],
   );
@@ -158,26 +156,10 @@ export function AddressBar({ side, pathOverride, onNavigate }: AddressBarProps) 
       document.addEventListener('mousedown', collapse);
     });
   }, []);
-  const initialName = initialPath ? initialPath.split(/[/\\]/).pop() || initialPath : null;
-
   if (!path) return null;
 
   return (
     <div className="flex items-center gap-0.5 flex-1 min-w-0 overflow-hidden text-sm">
-      {/* 起始路径 */}
-      {initialPath && (
-        <button
-          className="flex-shrink-0 px-1.5 py-px rounded bg-accent/10 hover:bg-accent/30 text-accent text-[10px] transition-colors flex items-center gap-0.5"
-          onClick={() => handleNavigate(initialPath)}
-          title={`起点: ${initialPath}`}
-        >
-          <span>
-            <Home className="w-3.5 h-3.5" />
-          </span>
-          <span className="truncate max-w-[100px]">{naturalName(initialPath)}</span>
-        </button>
-      )}
-
       {/* 地址栏 */}
       {editing ? (
         <input
@@ -302,7 +284,17 @@ export function AddressBar({ side, pathOverride, onNavigate }: AddressBarProps) 
         })()
       )}
 
-      {/* 在资源管理器中打开 */}
+      {initialPath && (
+        <button
+          type="button"
+          className="flex-shrink-0 p-0.5 text-text-muted hover:text-text-primary hover:bg-white/5 rounded"
+          aria-label="返回标签起始目录"
+          title={`返回标签起始目录\n${initialPath}`}
+          onClick={() => handleNavigate(initialPath)}
+        >
+          <Home className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+      )}
       <button
         type="button"
         data-testid={`edit-path-${side}`}

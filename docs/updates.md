@@ -5,8 +5,8 @@ This describes the public release line starting at 1.0.0.
 ## User behavior
 
 - Check stable GitHub Releases ten seconds after launch and every six hours.
-  Help → 检查更新... opens the same status panel. Checks are throttled to one
-  per 30 seconds and do not download installers.
+  The 版本与更新 tab in 帮助 offers a manual check. The updater accepts one
+  check per 30 seconds and waits for download consent.
 - A nonmodal badge announces available or downloaded updates. The user chooses
   Download, can continue working, and later chooses Restart and install.
 - Ordinary quit never installs. Installation first locks file mutation entry

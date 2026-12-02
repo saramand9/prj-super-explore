@@ -58,8 +58,8 @@ branch or tagging it does not itself publish a new binary.
 ### Updates
 
 The Windows build checks this repository's public GitHub Releases ten
-seconds after startup and every six hours. Use **帮助 → 检查更新...** to open the
-update panel. Download and restart/install each require your action. Closing the
+seconds after startup and every six hours. Open **帮助** and choose **版本与更新** to
+check manually. Download and restart/install each require your action. Closing the
 application does not install an update. Workspace/settings save failures and
 active file operations prevent installation; failed downloads are not executed.
 

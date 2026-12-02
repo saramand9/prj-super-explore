@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { Eye, Code2, ScrollText } from 'lucide-react';
+import { Eye, Code2, Copy, ScrollText } from 'lucide-react';
 import { useViewerStore, type SearchHighlight } from '../store';
+import { ipc } from '../../../framework/bridge/ipc-client';
+import { showNotification } from '../../../framework/plugin-system';
 import { useLayoutStore } from '../../../framework/store/layout-store';
 import HighlightWorker from '../highlight.worker?worker';
 import '../styles/hljs.css';
@@ -248,10 +250,36 @@ export function TextViewer({ side }: { side: 'left' | 'right' }) {
     );
   }
 
+  const fileName = filePath.split(/[/\\]/).pop();
+
   if (error) {
     return (
-      <div className="h-full flex items-center justify-center text-red-400 text-sm px-4 text-center">
-        {error}
+      <div
+        data-testid="preview-error"
+        className="flex min-h-8 items-center gap-2 border-b border-l-2 border-border border-l-[color:var(--yellow)] bg-surface-light px-3 py-1 text-xs"
+      >
+        <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <span
+            role="alert"
+            className="min-w-0 break-words font-semibold text-[color:var(--yellow)]"
+            title={error.details}
+          >
+            {error.message}
+          </span>
+          <span className="min-w-0 flex-1 truncate text-text-secondary" title={filePath}>
+            {fileName}
+          </span>
+        </div>
+        <button
+          type="button"
+          className="shrink-0 whitespace-nowrap rounded px-[6px] py-0.5 text-text-secondary hover:bg-surface-lighter hover:text-text-primary focus-visible:outline-accent"
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+          }}
+          onClick={() => void loadFile(side, filePath)}
+        >
+          重试
+        </button>
       </div>
     );
   }
@@ -259,8 +287,30 @@ export function TextViewer({ side }: { side: 'left' | 'right' }) {
   const showSearchSource = isSearchHighlightForFile;
   const showPreview = isMarkdown && preview && !showSearchSource;
 
+  const getSelectedText = () => {
+    const selection = window.getSelection();
+    const container = containerRef.current;
+    if (
+      !selection ||
+      !container?.contains(selection.anchorNode) ||
+      !container.contains(selection.focusNode)
+    ) {
+      return '';
+    }
+    return selection.toString();
+  };
+
+  const copyText = async (text: string) => {
+    try {
+      await ipc.invoke('app:copyText', { text });
+      showNotification('已复制文本');
+    } catch {
+      showNotification('复制文本失败', 'error');
+    }
+  };
+
   return (
-    <div className="h-full flex flex-col bg-surface">
+    <div className="text-viewer h-full flex flex-col bg-surface">
       {readInfo?.partial && (
         <div className="flex-shrink-0 flex items-center justify-between gap-3 border-b border-yellow-500/30 bg-yellow-500/10 px-3 py-2 text-xs text-yellow-200">
           <span className="min-w-0 truncate">
@@ -289,11 +339,24 @@ export function TextViewer({ side }: { side: 'left' | 'right' }) {
         <span className="min-w-0 truncate text-xs text-text-secondary" title={filePath}>
           {isSearchHighlightForFile && searchHighlight
             ? `搜索匹配 · 第 ${searchHighlight.lineNumber} 行`
-            : filePath.split(/[/\\]/).pop()}
+            : fileName}
         </span>
-        <div className="flex flex-shrink-0 gap-1">
+        <div className="flex flex-shrink-0 gap-[4px]">
           <button
-            className={`flex items-center gap-1 px-2 py-1 rounded text-xs transition-colors ${
+            type="button"
+            className="flex items-center rounded border border-border/30 px-[6px] py-1 text-text-muted hover:bg-surface-lighter hover:text-text-primary disabled:opacity-40"
+            aria-label="复制文本"
+            title="复制选中的文本。未选中时复制已加载的内容"
+            disabled={!content}
+            onMouseDown={(event) => {
+              if (event.button === 0) event.preventDefault();
+            }}
+            onClick={() => void copyText(getSelectedText() || content)}
+          >
+            <Copy size={16} aria-hidden="true" />
+          </button>
+          <button
+            className={`flex items-center gap-1 px-[6px] py-1 rounded text-xs transition-colors ${
               tailMode
                 ? 'bg-accent/40 text-white'
                 : 'bg-surface-light/90 text-text-muted hover:text-text-primary border border-border/30'
@@ -302,14 +365,16 @@ export function TextViewer({ side }: { side: 'left' | 'right' }) {
               useViewerStore.getState().setSearchHighlight(side, null);
               setTailMode((v) => !v);
             }}
+            aria-label="跟随末尾"
             aria-pressed={tailMode}
             title={tailMode ? '已开启：内容更新时自动滚动到末尾' : '开启后，内容更新时自动滚动到末尾'}
           >
-            <ScrollText className="w-3.5 h-3.5" /> 跟随末尾
+            <ScrollText size={16} aria-hidden="true" />
+            <span className="text-viewer-action-label">跟随末尾</span>
           </button>
           {isMarkdown && (
             <button
-              className={`flex items-center gap-1 px-2 py-1 rounded text-xs transition-colors ${
+              className={`flex items-center gap-1 px-[6px] py-1 rounded text-xs transition-colors ${
                 showPreview
                   ? 'bg-accent/40 text-white'
                   : 'bg-surface-light/90 text-text-muted hover:text-text-primary border border-border/30'
@@ -318,25 +383,40 @@ export function TextViewer({ side }: { side: 'left' | 'right' }) {
                 useViewerStore.getState().setSearchHighlight(side, null);
                 setPreview(!showPreview);
               }}
+              aria-label={showPreview ? '源码' : '排版预览'}
               title={showPreview ? '查看 Markdown 源码' : '查看 Markdown 排版预览'}
             >
-              {showPreview ? (
-                <>
-                  <Code2 className="w-3.5 h-3.5" /> 源码
-                </>
-              ) : (
-                <>
-                  <Eye className="w-3.5 h-3.5" /> 排版预览
-                </>
-              )}
+              {showPreview ? <Code2 size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+              <span className="text-viewer-action-label">{showPreview ? '源码' : '排版预览'}</span>
             </button>
           )}
         </div>
       </div>
-      <div ref={containerRef} className="flex-1 overflow-auto relative" onScroll={handleScroll}>
+      <div
+        ref={containerRef}
+        className="flex-1 overflow-auto relative select-text"
+        role="region"
+        aria-label="预览文本"
+        tabIndex={0}
+        onScroll={handleScroll}
+        onKeyDown={(event) => {
+          if (
+            !(event.ctrlKey || event.metaKey) ||
+            event.altKey ||
+            event.shiftKey ||
+            event.key.toLowerCase() !== 'c'
+          ) {
+            return;
+          }
+          const text = getSelectedText();
+          if (!text) return;
+          event.preventDefault();
+          void copyText(text);
+        }}
+      >
         {showPreview ? (
           <div
-            className="p-6 text-sm text-text-primary select-text leading-relaxed markdown-body"
+            className="p-6 text-sm text-text-primary leading-relaxed markdown-body"
             dangerouslySetInnerHTML={{ __html: previewHtml }}
           />
         ) : isCsvFile && csvRows && csvRows.length > 0 && !showSearchSource ? (
@@ -367,14 +447,14 @@ export function TextViewer({ side }: { side: 'left' | 'right' }) {
                   }}
                 >
                   <div
-                    className={`text-right text-text-muted/30 select-none cursor-pointer hover:bg-surface-lighter/50 ${activeCls}`}
+                    aria-label={`第 ${i + 1} 行`}
+                    data-line-number={i + 1}
+                    className={`text-right text-text-muted/30 select-none cursor-pointer before:content-[attr(data-line-number)] hover:bg-surface-lighter/50 ${activeCls}`}
                     style={{ paddingRight: '1em', paddingLeft: '0.75em' }}
                     onClick={() => setActiveLine(i)}
-                  >
-                    {i + 1}
-                  </div>
+                  />
                   <code
-                    className={`hljs ${lang ? `language-${lang}` : ''} whitespace-pre-wrap break-words cursor-pointer hover:bg-surface-lighter/50 ${activeCls}`}
+                    className={`hljs ${lang ? `language-${lang}` : ''} whitespace-pre-wrap break-words cursor-text hover:bg-surface-lighter/50 ${activeCls}`}
                     style={{ paddingLeft: '1rem', paddingRight: '1rem' }}
                     onClick={() => setActiveLine(i)}
                   >
@@ -399,9 +479,10 @@ function CsvTable({ rows }: { rows: string[][] }) {
       <table className="text-xs border-collapse w-max min-w-full">
         <thead>
           <tr className="sticky top-0 z-10">
-            <th className="sticky left-0 z-20 bg-surface-light px-3 py-1.5 border-b border-r border-border/50 text-text-muted font-medium text-right select-none w-8">
-              #
-            </th>
+            <th
+              aria-label="行号"
+              className="sticky left-0 z-20 bg-surface-light px-3 py-1.5 border-b border-r border-border/50 text-text-muted font-medium text-right select-none w-8 before:content-['#']"
+            />
             {header.map((col, i) => (
               <th
                 key={i}
@@ -415,9 +496,11 @@ function CsvTable({ rows }: { rows: string[][] }) {
         <tbody>
           {data.map((row, ri) => (
             <tr key={ri} className="hover:bg-surface-lighter/30 transition-colors">
-              <td className="sticky left-0 bg-surface px-3 py-1 border-b border-r border-border/30 text-text-muted/60 text-right select-none">
-                {ri + 1}
-              </td>
+              <td
+                aria-label={`第 ${ri + 1} 行`}
+                data-line-number={ri + 1}
+                className="sticky left-0 bg-surface px-3 py-1 border-b border-r border-border/30 text-text-muted/60 text-right select-none before:content-[attr(data-line-number)]"
+              />
               {row.map((cell, ci) => (
                 <td
                   key={ci}

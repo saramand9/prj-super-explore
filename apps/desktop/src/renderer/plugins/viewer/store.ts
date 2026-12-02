@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { FileReadResult } from '@explore/shared';
-import { getIpcErrorMessage, ipc } from '../../framework/bridge/ipc-client';
+import { getIpcErrorMessage, IpcClientError, ipc } from '../../framework/bridge/ipc-client';
 
 type ViewerSide = 'left' | 'right';
 
@@ -15,11 +15,16 @@ export interface SearchHighlight {
   text: string;
 }
 
+interface PreviewReadError {
+  message: string;
+  details: string;
+}
+
 interface ViewerPanelState {
   filePath: string | null;
   content: string;
   loading: boolean;
-  error: string | null;
+  error: PreviewReadError | null;
   watchError: string | null;
   readInfo: {
     size: number;
@@ -71,6 +76,15 @@ function toReadInfo(result: FileReadResult, full: boolean): ViewerPanelState['re
     limit: result.limit,
     canContinue: !!result.canContinue,
     full,
+  };
+}
+
+function toReadError(error: unknown, fallback: string): PreviewReadError {
+  const info = error instanceof IpcClientError ? error.info : null;
+  const message = info && info.code !== 'UNKNOWN' ? info.message : fallback;
+  return {
+    message: info?.code === 'FILE_NOT_FOUND' ? '文件已删除或移动' : message,
+    details: info?.details ?? getIpcErrorMessage(error, fallback),
   };
 }
 
@@ -138,12 +152,12 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
           }));
         },
       );
-    } catch (err: any) {
+    } catch (err) {
       if (!isCurrentRead(side, path, request)) return;
       set((s) => ({
         [side]: {
           ...s[side],
-          error: getIpcErrorMessage(err, '文件读取失败'),
+          error: toReadError(err, '文件读取失败'),
           loading: false,
         },
       }));
@@ -171,7 +185,7 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
       set((s) => ({
         [side]: {
           ...s[side],
-          error: getIpcErrorMessage(err, '完整文件加载失败'),
+          error: toReadError(err, '完整文件加载失败'),
           loading: false,
         },
       }));
@@ -205,12 +219,12 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
           loading: false,
         },
       }));
-    } catch (err: any) {
+    } catch (err) {
       if (!isCurrentRead(side, path, request)) return;
       set((s) => ({
         [side]: {
           ...s[side],
-          error: getIpcErrorMessage(err, '文件重新加载失败'),
+          error: toReadError(err, '文件重新加载失败'),
           loading: false,
         },
       }));
@@ -238,7 +252,7 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
       set((s) => ({
         [side]: {
           ...s[side],
-          error: getIpcErrorMessage(err, '文件自动刷新失败'),
+          error: toReadError(err, '文件自动刷新失败'),
         },
       }));
     }

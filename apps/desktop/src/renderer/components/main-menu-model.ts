@@ -1,32 +1,24 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   ArrowRightLeft,
-  BookOpen,
   CheckSquare,
   Columns2,
   Copy,
-  Download,
   Eye,
   FilePlus2,
   FolderOpen,
   FolderPlus,
-  Info,
-  ListChecks,
   LogOut,
   PanelLeft,
   PanelRight,
   Plug,
   RefreshCw,
-  Terminal,
   Trash2,
   X,
 } from 'lucide-react';
 import { useFileStore } from '../plugins/file-explorer/store';
 import { useLayoutStore } from '../framework/store/layout-store';
 import { useAppStore } from '../framework/store/app-store';
-import { useUpdateStore } from '../framework/store/update-store';
-import { ipc } from '../framework/bridge/ipc-client';
-import { appDialog } from '../framework/dialogs/app-dialog';
 import {
   activeSide,
   deleteFiles,
@@ -55,6 +47,8 @@ export interface MainMenu {
   label: string;
   groups: CommandGroup[];
 }
+export type MainMenuEntry = MainMenu | { id: string; label: string; openDialog: () => void };
+
 type Context = ReturnType<typeof useFileCommandContext>;
 
 export function fileMenu(context: Context, newFolder: () => void): MainMenu {
@@ -235,72 +229,6 @@ export function viewMenu(context: Context): MainMenu {
             label: '管理插件...',
             icon: Plug,
             action: () => useAppStore.getState().setShowPluginManager(true),
-          },
-        ],
-      },
-    ],
-  };
-}
-
-export function helpMenu(): MainMenu {
-  return {
-    id: 'help',
-    label: '帮助',
-    groups: [
-      {
-        label: '使用 Explore',
-        items: [
-          {
-            id: 'shortcuts',
-            label: '快捷键与操作说明',
-            icon: BookOpen,
-            action: () =>
-              appDialog.alert({
-                title: '快捷键与操作说明',
-                message:
-                  'Ctrl+O  打开文件夹\nCtrl+T  新建标签\nCtrl+W  关闭当前预览或标签\nCtrl+P  搜索标签\nCtrl+Shift+W  搜索工作区\nCtrl+F  搜索文件或内容\nCtrl+Shift+F  全文搜索\n\nF5 / F6  复制 / 移动到另一侧的文件夹\nF7  新建文件夹\nF8  移到回收站\n\n拖拽默认为复制，按住 Shift 拖拽为移动，Ctrl 拖拽保持复制。',
-              }),
-          },
-          {
-            id: 'update',
-            label: '检查更新...',
-            icon: Download,
-            action: () => useUpdateStore.getState().setOpen(true),
-          },
-        ],
-      },
-      {
-        label: '诊断与支持',
-        items: [
-          {
-            id: 'diagnostics',
-            label: '复制诊断信息',
-            icon: ListChecks,
-            description: '分享前请检查其中的本机路径',
-            action: async () => {
-              await ipc.invoke('app:copyDiagnostics', {});
-              await appDialog.alert({ message: '诊断信息已复制，包含版本、近期错误和相关本机路径。' });
-            },
-          },
-          {
-            id: 'logs',
-            label: '打开日志目录',
-            icon: Terminal,
-            action: () => ipc.invoke('app:openLogs', undefined),
-          },
-        ],
-      },
-      {
-        label: '应用信息',
-        items: [
-          {
-            id: 'about',
-            label: '关于 Explore',
-            icon: Info,
-            action: async () => {
-              const version = await ipc.invoke('app:getVersion', undefined);
-              await appDialog.alert({ title: '关于', message: `Explore v${version}\n双栏文件管理器` });
-            },
           },
         ],
       },

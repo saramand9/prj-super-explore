@@ -119,8 +119,7 @@ code,
 }
 
 /* Floating controls must stay opaque even when the active theme uses glass surfaces. */
-.solid-elevated-surface,
-.selection-action-bar {
+.solid-elevated-surface {
   background-color: var(--bg-app);
   background-image: linear-gradient(var(--bg-surface-elevated), var(--bg-surface-elevated));
 }
@@ -517,7 +516,17 @@ body.theme-quantum::before {
   border-radius: 4px;
 }
 
-/* File tables adapt to their panel width, including the user's font scale. */
+/* File lists adapt to their panel width, including the user's font scale. */
+.file-list {
+  container: file-list / inline-size;
+}
+
+@container file-list (max-width: 20rem) {
+  .file-list-status-action-label {
+    display: none;
+  }
+}
+
 .file-table {
   container: file-table / inline-size;
   min-width: 0;

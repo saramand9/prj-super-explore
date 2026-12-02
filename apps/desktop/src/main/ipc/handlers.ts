@@ -323,6 +323,7 @@ export function registerIpcHandlers(container: ServiceContainer): void {
   ipcMain.handle('app:copyDiagnostics', (_event, payload) =>
     clipboard.writeText(diagnostics.snapshot(payload)),
   );
+  ipcMain.handle('app:copyText', (_event, { text }) => clipboard.writeText(text));
   ipcMain.handle('app:openLogs', async () => {
     const error = await shell.openPath(diagnostics.logDirectory);
     if (error) throw new Error(error);

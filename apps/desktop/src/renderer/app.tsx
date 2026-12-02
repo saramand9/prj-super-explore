@@ -631,7 +631,6 @@ function MainApp() {
   const rightEntryCount = useFileStore((s) => s.right.entries.length);
   const activeSelectedCount = activePanel === 'right' ? rightSelectedCount : leftSelectedCount;
   const activeEntryCount = activePanel === 'right' ? rightEntryCount : leftEntryCount;
-  const activePanelLabel = activePanel === 'right' ? '右侧' : '左侧';
   const handlePanelClick = useCallback((side: 'left' | 'right') => {
     useLayoutStore.getState().setActivePanel(side);
   }, []);
@@ -722,9 +721,6 @@ function MainApp() {
 
       {/* Status Bar */}
       <div className="flex h-6 flex-shrink-0 items-center gap-3 border-t border-border bg-surface-light px-3 text-xs text-text-muted">
-        <span className="rounded bg-accent/10 px-1.5 py-px text-[11px] font-medium text-accent">
-          {activePanelLabel}
-        </span>
         <span className="min-w-0 flex-1 truncate text-text-secondary" title={activePath ?? undefined}>
           {activePath ?? '未打开文件夹'}
         </span>

@@ -104,7 +104,7 @@ test.describe('task progress and recovery', () => {
     await expect(page.getByTestId('task-warnings')).toContainText('.profile');
   });
 
-  test('recovers a failed plugin panel and copies its diagnostics', async () => {
+  test('recovers a failed plugin panel and offers diagnostics from error details', async () => {
     const pluginDir = join(root, '.profile/plugins/recovery-fixture');
     await mkdir(pluginDir, { recursive: true });
     const manifest = {
@@ -128,15 +128,36 @@ test.describe('task progress and recovery', () => {
     `,
     );
     await launch();
+    await application.evaluate(({ clipboard, shell }) => {
+      let copied = '';
+      clipboard.writeText = (text) => {
+        copied = text;
+      };
+      clipboard.readText = () => copied;
+      shell.openPath = async (path) => {
+        (globalThis as { recoveryLogPath?: string }).recoveryLogPath = path;
+        return '';
+      };
+    });
     await page.getByTitle('Recovery fixture', { exact: true }).click();
     const boundary = page.getByTestId('panel-error');
     await expect(boundary).toBeVisible();
-    await boundary.getByRole('button', { name: '复制诊断信息', exact: true }).click();
-    await expect(boundary).toContainText('已复制诊断信息');
+    const copy = boundary.getByRole('button', { name: '复制诊断信息', exact: true });
+    const openLogs = boundary.getByRole('button', { name: '打开日志目录', exact: true });
+    await expect(copy).toBeHidden();
+    await expect(openLogs).toBeHidden();
+    await boundary.locator('summary').click();
+    await copy.click();
+    await expect(boundary.getByRole('status')).toHaveText('已复制诊断信息');
     expect(await application.evaluate(({ clipboard }) => clipboard.readText())).toContain(
       'recovery-fixture-crash',
     );
     expect(await readFile(join(root, '.profile/logs/app.log'), 'utf8')).toContain('recovery-fixture-crash');
+    await openLogs.click();
+    await expect(boundary.getByRole('status')).toHaveText('已打开日志目录');
+    expect(
+      await application.evaluate(() => (globalThis as { recoveryLogPath?: string }).recoveryLogPath),
+    ).toBe(join(root, '.profile', 'logs'));
     await page.evaluate(() => {
       (window as any).__recoveryReady = true;
     });

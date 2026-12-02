@@ -61,6 +61,7 @@ export const REQUEST_CHANNELS = Object.freeze({
   'app:getVersion': true,
   'app:reportError': true,
   'app:copyDiagnostics': true,
+  'app:copyText': true,
   'app:openLogs': true,
   'app:getPlatform': true,
   'app:getHomeDir': true,

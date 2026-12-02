@@ -194,6 +194,7 @@ const schemas = {
   'app:getHomeDir': voidRequest,
   'app:openLogs': voidRequest,
   'app:copyDiagnostics': shape(diagnosticFields),
+  'app:copyText': shape({ text: (value) => typeof value === 'string' && !value.includes('\0') }),
   'app:reportError': shape({ ...diagnosticFields, source: text(1024), message: text(16000) }),
 } satisfies Record<keyof IpcChannels, Guard>;
 

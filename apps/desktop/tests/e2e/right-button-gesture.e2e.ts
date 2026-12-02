@@ -60,24 +60,31 @@ test.describe('right button navigation gesture', () => {
     await expect(page.getByText('在另一侧打开', { exact: true })).toBeVisible();
   });
 
-  test('selection action bar is delayed and suppressed during double click navigation', async () => {
-    await expect(page.getByText('root.txt', { exact: true })).toBeVisible({ timeout: 15000 });
+  test('updates selection counts in a fixed footer without covering file rows', async () => {
+    const left = page.locator('[data-panel-side="left"]');
+    const file = left.getByText('root.txt', { exact: true });
+    const folder = left.getByText('child-dir', { exact: true });
+    const footer = left.getByTestId('file-list-status');
+    const count = footer.getByRole('status');
+    const table = left.locator('.file-table');
+    await expect(file).toBeVisible({ timeout: 15000 });
+    await expect(count).toHaveText(/^共 \d+ 项$/);
+    const tableBounds = (await table.boundingBox())!;
+    const footerBounds = (await footer.boundingBox())!;
+    expect(footerBounds.y).toBeCloseTo(tableBounds.y + tableBounds.height);
 
-    await page.getByText('root.txt', { exact: true }).click();
-    await expect(page.getByText(/项已选中/)).toHaveCount(0);
-    await expect(page.getByText('1 项已选中', { exact: true })).toBeVisible({ timeout: 1000 });
-    const actionBarBackground = await page
-      .getByTestId('selection-action-bar')
-      .evaluate((element) => getComputedStyle(element).backgroundColor);
-    expect(actionBarBackground).not.toBe('rgba(0, 0, 0, 0)');
-    expect(actionBarBackground).not.toBe('transparent');
+    await file.click();
+    await expect(count).toHaveText('已选 1 项');
+    await folder.click({ modifiers: ['Control'] });
+    await expect(count).toHaveText('已选 2 项');
+    expect(await table.boundingBox()).toEqual(tableBounds);
+    expect(await footer.boundingBox()).toEqual(footerBounds);
 
-    await page.locator('[title="清除选择"]').click();
-    await expect(page.getByText(/项已选中/)).toHaveCount(0);
-
-    await page.getByText('child-dir', { exact: true }).dblclick();
-    await expect(page.getByText('inside.txt', { exact: true })).toBeVisible();
-    await expect(page.getByText(/项已选中/)).toHaveCount(0);
+    await footer.getByRole('button', { name: '清除选择', exact: true }).press('Enter');
+    await expect(count).toHaveText(/^共 \d+ 项$/);
+    await folder.dblclick();
+    await expect(left.getByText('inside.txt', { exact: true })).toBeVisible();
+    await expect(count).toHaveText('共 1 项');
   });
   test('right-button drag renders gesture trail before release', async () => {
     await expect(page.getByText('child-dir', { exact: true })).toBeVisible({ timeout: 15000 });
