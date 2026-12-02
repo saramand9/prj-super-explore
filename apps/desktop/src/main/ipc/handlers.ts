@@ -17,7 +17,7 @@ import type { UpdateService } from '../services/update.service';
 import type { OperationGuard } from '../updates/operation-guard';
 
 import { readTextFile } from './text-preview';
-import { toIpcError, toIpcErrorInfo } from './ipc-errors';
+import { toIpcErrorInfo } from './ipc-errors';
 
 export function registerIpcHandlers(container: ServiceContainer): void {
   const file = container.get<FileService>('file');

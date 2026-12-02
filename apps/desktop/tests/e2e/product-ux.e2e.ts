@@ -1,5 +1,5 @@
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test';
-import { mkdtemp, mkdir, writeFile, readFile, stat, unlink } from 'fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rename, rmdir, stat, unlink } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { launchTestApp, closeTestApp, removeTestFixture } from '../helpers/electron-app';
@@ -37,17 +37,21 @@ test.describe('product usability', () => {
     if (root) await removeTestFixture(root);
   });
 
+  async function openFolderTab(side: 'left' | 'right', path: string) {
+    await application.evaluate(({ ipcMain }, folder) => {
+      ipcMain.removeHandler('dialog:openFolder');
+      ipcMain.handle('dialog:openFolder', () => folder);
+    }, path);
+    await page
+      .locator(`[data-panel-side="${side}"]`)
+      .getByTitle('打开文件夹 (Ctrl+O)', { exact: true })
+      .click();
+    await expect(page.getByTestId(`edit-path-${side}`)).toBeVisible();
+  }
+
   async function navigate(side: 'left' | 'right', path: string) {
     if ((await page.getByTestId(`edit-path-${side}`).count()) === 0) {
-      await application.evaluate(({ ipcMain }, folder) => {
-        ipcMain.removeHandler('dialog:openFolder');
-        ipcMain.handle('dialog:openFolder', () => folder);
-      }, path);
-      await page
-        .locator(`[data-panel-side="${side}"]`)
-        .getByTitle('打开文件夹 (Ctrl+O)', { exact: true })
-        .click();
-      await expect(page.getByTestId(`edit-path-${side}`)).toBeVisible();
+      await openFolderTab(side, path);
       return;
     }
     await page.getByTestId(`edit-path-${side}`).click();
@@ -55,6 +59,125 @@ test.describe('product usability', () => {
     await input.fill(path);
     await input.press('Enter');
   }
+
+  test('keeps the directory tree and left pane in sync across navigation and folder changes', async () => {
+    const project = join(root, '目录树项目');
+    const detail = join(project, '文档', '说明');
+    const assets = join(project, '资源');
+    await mkdir(detail, { recursive: true });
+    await mkdir(assets);
+    await writeFile(join(project, 'project.txt'), 'project root');
+    await writeFile(join(detail, 'detail.txt'), 'details');
+    await writeFile(join(target, 'destination.txt'), 'other pane');
+    await openFolderTab('left', project);
+    await navigate('right', target);
+
+    const left = page.locator('[data-panel-side="left"]');
+    const right = page.locator('[data-panel-side="right"]');
+    const toggle = page.getByRole('button', { name: '左栏目录树', exact: true });
+    const tree = page.locator('#left-directory-tree');
+    const node = (name: string) => tree.getByRole('button', { name, exact: true });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.click();
+    await expect(node('目录树项目')).toHaveAttribute('aria-current', 'location');
+    await node('展开 文档').click();
+    await expect(node('说明')).toBeVisible();
+    await expect(left.getByText('project.txt', { exact: true })).toBeVisible();
+
+    await node('说明').click();
+    await expect(left.getByText('detail.txt', { exact: true })).toBeVisible();
+    await expect(node('说明')).toHaveAttribute('aria-current', 'location');
+    await expect(right.getByText('destination.txt', { exact: true })).toBeVisible();
+
+    await navigate('left', assets);
+    await expect(node('资源')).toHaveAttribute('aria-current', 'location');
+    const created = join(assets, '新增文件夹');
+    await mkdir(created);
+    await expect(node('新增文件夹')).toBeVisible();
+    await expect(left.getByText('新增文件夹', { exact: true })).toBeVisible();
+    await rename(created, join(assets, '整理后'));
+    await expect(node('新增文件夹')).toHaveCount(0);
+    await expect(node('整理后')).toBeVisible();
+    await left.getByText('整理后', { exact: true }).dblclick();
+    await expect(node('整理后')).toHaveAttribute('aria-current', 'location');
+
+    await openFolderTab('left', target);
+    await expect(node('发布目录')).toHaveAttribute('aria-current', 'location');
+    await expect(node('目录树项目')).toHaveCount(0);
+    await page.keyboard.press('Control+p');
+    const tabs = left.getByPlaceholder('搜索标签页...');
+    await tabs.fill('目录树项目');
+    await tabs.press('Enter');
+    await expect(node('整理后')).toHaveAttribute('aria-current', 'location');
+    await expect(node('资源')).toBeVisible();
+
+    await page.setViewportSize({ width: 800, height: 600 });
+    await page.getByTitle('字号', { exact: true }).selectOption('200');
+    expect(await tree.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await toggle.click();
+    await expect(tree).toHaveCount(0);
+  });
+
+  test('shows removed directories in the pane without logging IPC exceptions and recovers on retry', async () => {
+    const branch = join(source, '待清理');
+    const child = join(branch, '当前目录');
+    await mkdir(child, { recursive: true });
+    await openFolderTab('left', branch);
+    await navigate('left', child);
+    const left = page.locator('[data-panel-side="left"]');
+    const tree = page.locator('#left-directory-tree');
+    const node = (name: string) => tree.getByRole('button', { name, exact: true });
+    await page.getByRole('button', { name: '左栏目录树', exact: true }).click();
+    await expect(node('当前目录')).toHaveAttribute('aria-current', 'location');
+
+    let stderr = '';
+    const capture = (chunk: Buffer) => {
+      stderr += chunk.toString();
+    };
+    const output = application.process().stderr;
+    if (!output) throw new Error('Electron stderr is unavailable');
+    output.on('data', capture);
+    try {
+      await rmdir(child);
+      await rmdir(branch);
+      const notice = left.getByTestId('directory-error');
+      await expect(notice.getByRole('alert')).toHaveText('路径不可用');
+      await expect(node('当前目录')).toHaveCount(0);
+      await expect(tree.getByRole('status')).toHaveText('目录暂时无法读取');
+      for (const channel of ['file:readDir', 'file:watch'] as const) {
+        const rejected = await page.evaluate(
+          async ({ path, channel }) => {
+            try {
+              await window.explore.requests[channel]({ path });
+              return '';
+            } catch (error) {
+              return String(error);
+            }
+          },
+          { path: child, channel },
+        );
+        const encoded = rejected.split('__EXPLORE_IPC_ERROR__b64:')[1];
+        expect(encoded).toBeTruthy();
+        expect(JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'))).toMatchObject({
+          code: 'FILE_NOT_FOUND',
+          channel,
+        });
+      }
+
+      await mkdir(child, { recursive: true });
+      await notice.getByRole('button', { name: '重试', exact: true }).click();
+      await expect(notice).toBeHidden();
+      await expect(node('当前目录')).toHaveAttribute('aria-current', 'location');
+      await mkdir(join(child, '恢复后的目录'));
+      await expect(node('恢复后的目录')).toBeVisible();
+      await expect(left.getByText('恢复后的目录', { exact: true })).toBeVisible();
+      expect(stderr).not.toContain("Error occurred in handler for 'file:readDir'");
+      expect(stderr).not.toContain("Error occurred in handler for 'file:watch'");
+      expect(stderr).not.toContain('[watcher] failed for');
+    } finally {
+      output.off('data', capture);
+    }
+  });
 
   test('keeps file names readable at default size and scales columns for narrow panels', async ({}, testInfo) => {
     const left = page.locator('[data-panel-side="left"]');

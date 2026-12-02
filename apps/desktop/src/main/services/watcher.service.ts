@@ -1,4 +1,5 @@
 import { watch } from 'fs';
+import { stat } from 'fs/promises';
 import type { Service } from '../service-container';
 
 interface WatcherEntry {
@@ -31,9 +32,20 @@ export class WatcherService implements Service {
       }
     });
 
-    watcher.on('error', (err) => {
-      console.warn(`[watcher] failed for ${dirPath}:`, err);
-      onError?.(err instanceof Error ? err : new Error(String(err)));
+    watcher.on('error', async (error: NodeJS.ErrnoException) => {
+      if (this.watchers.get(watcherId)?.watcher !== watcher) return;
+      this.unwatch(watcherId);
+      let failure = error;
+      // Windows can report deletion of a watched directory as EPERM.
+      if (process.platform === 'win32' && error.code === 'EPERM') {
+        await stat(dirPath).catch((cause: NodeJS.ErrnoException) => {
+          if (cause.code === 'ENOENT' || cause.code === 'ENOTDIR') failure = cause;
+        });
+      }
+      if (failure.code !== 'ENOENT' && failure.code !== 'ENOTDIR') {
+        console.warn(`[watcher] failed for ${dirPath}:`, failure);
+      }
+      onError?.(failure);
     });
 
     this.watchers.set(watcherId, {

@@ -1,4 +1,4 @@
-import { EVENT_CHANNELS, REQUEST_CHANNELS, type ExploreApi } from '@explore/shared';
+import { EVENT_CHANNELS, IPC_ERROR_PREFIX, REQUEST_CHANNELS, type ExploreApi } from '@explore/shared';
 
 interface Transport {
   invoke(channel: string, payload: unknown): Promise<unknown>;
@@ -11,7 +11,13 @@ export function createBridge(transport: Transport, runtime: ExploreApi['runtime'
   const requests = Object.fromEntries(
     Object.keys(REQUEST_CHANNELS).map((channel) => [
       channel,
-      (payload: unknown) => transport.invoke(channel, payload),
+      channel === 'file:readDir' || channel === 'file:watch'
+        ? async (payload: unknown) => {
+            const result = await transport.invoke(channel, payload);
+            if (typeof result === 'string' && result.startsWith(IPC_ERROR_PREFIX)) throw new Error(result);
+            return result;
+          }
+        : (payload: unknown) => transport.invoke(channel, payload),
     ]),
   ) as ExploreApi['requests'];
   const events = Object.fromEntries(

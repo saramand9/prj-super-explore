@@ -15,6 +15,7 @@ import { useSpaceStore } from './plugins/file-explorer/space-store';
 import { WorkspacePersistence } from './components/workspace-persistence';
 import type { Tab } from './plugins/file-explorer/store';
 import { FileSearch } from './plugins/file-explorer/components/file-search';
+import { DirectoryTreeSidebar } from './plugins/file-explorer/components/directory-tree';
 import { TabSearch } from './plugins/file-explorer/components/tab-search';
 import { SpaceSearch } from './plugins/file-explorer/components/space-search';
 import { getFileDropEffect } from './plugins/file-explorer/utils/file-drag';
@@ -151,6 +152,23 @@ function parentDir(path: string): string | null {
   return dir || null;
 }
 
+async function switchToFileExplorer(
+  side: PanelSide,
+  targetDir: string | null | undefined,
+  addToHistory = false,
+): Promise<void> {
+  const fileStore = useFileStore.getState();
+  const layoutStore = useLayoutStore.getState();
+  if (layoutStore.layout[side].pluginId === 'viewer') useViewerStore.getState().clear(side);
+  layoutStore.setPanelPlugin(side, 'file-explorer', 'browser');
+  layoutStore.setActivePanel(side);
+  if (!targetDir) return;
+
+  if (fileStore[side].tabs.length === 0) fileStore.addTab(side, targetDir);
+  layoutStore.setPanelPath(side, targetDir);
+  if (fileStore[side].path !== targetDir) await fileStore.navigateTo(side, targetDir, addToHistory);
+}
+
 export function App() {
   const hash = window.location.hash;
   const isLauncher = hash === '#/launcher';
@@ -170,6 +188,7 @@ function MainApp() {
   const theme = useLayoutStore((s) => s.theme);
   const [toast, setToast] = useState<{ message: string; type: 'info' | 'warn' | 'error' } | null>(null);
   const [showSpaceSearch, setShowSpaceSearch] = useState(false);
+  const [showDirectoryTree, setShowDirectoryTree] = useState(false);
   const mouseGestureRef = useRef<MouseGestureState | null>(null);
   const suppressContextMenuRef = useRef(false);
   const deferredContextMenuRef = useRef<DeferredContextMenu | null>(null);
@@ -635,6 +654,10 @@ function MainApp() {
     useLayoutStore.getState().setActivePanel(side);
   }, []);
 
+  const navigateLeftFromTree = useCallback((path: string) => {
+    void switchToFileExplorer('left', path, true);
+  }, []);
+
   const handlePluginChange = useCallback((side: 'left' | 'right', pluginId: string, panelId: string) => {
     const store = useLayoutStore.getState();
     const previous = store.layout[side];
@@ -688,7 +711,19 @@ function MainApp() {
       </div>
       <WorkspacePersistence />
       <div className="flex-1 flex overflow-hidden">
-        <ActivityBar onPluginChange={handlePluginChange} />
+        <ActivityBar
+          directoryTreeOpen={showDirectoryTree}
+          onToggleDirectoryTree={() => setShowDirectoryTree((open) => !open)}
+          onPluginChange={handlePluginChange}
+        />
+        {showDirectoryTree && (
+          <DirectoryTreeSidebar
+            previewDirectory={
+              layout.left.pluginId === 'viewer' && layout.left.path ? parentDir(layout.left.path) : null
+            }
+            onNavigate={navigateLeftFromTree}
+          />
+        )}
         <div className="flex-1 flex flex-col overflow-hidden">
           {layout.mode === 'single' ? (
             <PanelSlot
@@ -943,34 +978,11 @@ function PanelSlot({
     return <Renderer side={side} />;
   };
 
-  const switchToFileExplorer = useCallback(
-    async (targetDir: string | null | undefined) => {
-      const fileStore = useFileStore.getState();
-
-      if (pluginId === 'viewer') {
-        useViewerStore.getState().clear(side);
-      }
-
-      useLayoutStore.getState().setPanelPlugin(side, 'file-explorer', 'browser');
-      useLayoutStore.getState().setActivePanel(side);
-      if (targetDir) {
-        if (fileStore[side].tabs.length === 0) {
-          fileStore.addTab(side, targetDir);
-        }
-        useLayoutStore.getState().setPanelPath(side, targetDir);
-        if (fileStore[side].path !== targetDir) {
-          await fileStore.navigateTo(side, targetDir, false);
-        }
-      }
-    },
-    [side, pluginId],
-  );
-
   const handleViewerChromeNavigate = useCallback(
     (targetDir: string) => {
-      switchToFileExplorer(targetDir);
+      void switchToFileExplorer(side, targetDir);
     },
-    [switchToFileExplorer],
+    [side],
   );
 
   // 打开文件夹
@@ -980,16 +992,16 @@ function PanelSlot({
     });
     if (result) {
       useFileStore.getState().addTab(side, result);
-      await switchToFileExplorer(result);
+      await switchToFileExplorer(side, result);
     }
-  }, [side, panelDirectoryPath, switchToFileExplorer]);
+  }, [side, panelDirectoryPath]);
 
   const handleClosePluginPanel = useCallback(async () => {
     const fileStore = useFileStore.getState();
     const previousDir = fileStore[side].path;
     const fallbackDir = pluginId === 'viewer' && panel.path ? parentDir(panel.path) : panel.path;
-    await switchToFileExplorer(previousDir ?? fallbackDir);
-  }, [side, pluginId, panel.path, switchToFileExplorer]);
+    await switchToFileExplorer(side, previousDir ?? fallbackDir);
+  }, [side, pluginId, panel.path]);
 
   const handleNewTab = useCallback(async () => {
     const directory = panelDirectoryPath ?? useFileStore.getState()[side].path;
@@ -1003,8 +1015,8 @@ function PanelSlot({
     else store.addTab(side, directory);
     setShowTabSearch(false);
     setShowFileSearch(false);
-    await switchToFileExplorer(directory);
-  }, [side, panelDirectoryPath, handleOpenFolder, switchToFileExplorer]);
+    await switchToFileExplorer(side, directory);
+  }, [side, panelDirectoryPath, handleOpenFolder]);
 
   const handleCloseTab = useCallback(async () => {
     if (showTabSearch || showFileSearch) {
@@ -1051,7 +1063,7 @@ function PanelSlot({
       else if (key === 'w') closeTab();
       else {
         void runTabAction(async () => {
-          await switchToFileExplorer(panelDirectoryPath ?? useFileStore.getState()[side].path);
+          await switchToFileExplorer(side, panelDirectoryPath ?? useFileStore.getState()[side].path);
           if (key === 'p') {
             setShowFileSearch(false);
             setShowTabSearch((open) => !open);
@@ -1070,7 +1082,7 @@ function PanelSlot({
       window.removeEventListener('explore:new-tab', newTab);
       window.removeEventListener('explore:close-tab', closeTab);
     };
-  }, [isActive, side, panelDirectoryPath, handleNewTab, handleCloseTab, switchToFileExplorer, notify]);
+  }, [isActive, side, panelDirectoryPath, handleNewTab, handleCloseTab, notify]);
 
   // 拖放处理
   const handleDragOver = useCallback(
@@ -1176,7 +1188,7 @@ function PanelSlot({
               onTabClick={
                 pluginId === 'viewer'
                   ? (tab) => {
-                      switchToFileExplorer(tab.path);
+                      void switchToFileExplorer(side, tab.path);
                     }
                   : undefined
               }

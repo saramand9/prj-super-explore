@@ -48,7 +48,7 @@ export type {
   AppSettings,
   AppearanceSettings,
 } from './types/config';
-export { REQUEST_CHANNELS, EVENT_CHANNELS } from './bridge';
+export { REQUEST_CHANNELS, EVENT_CHANNELS, IPC_ERROR_PREFIX } from './bridge';
 export type { ExploreApi } from './bridge';
 export { UPDATE_CHANNELS } from './types/update';
 export type { UpdateState, UpdateStatus } from './types/update';

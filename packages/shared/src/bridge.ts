@@ -1,6 +1,8 @@
 import type { IpcChannels, IpcEvents } from './types/ipc';
 import { UPDATE_CHANNELS } from './types/update';
 
+export const IPC_ERROR_PREFIX = '__EXPLORE_IPC_ERROR__';
+
 // Exhaustive fixed capabilities, not caller-supplied IPC channel names.
 export const REQUEST_CHANNELS = Object.freeze({
   [UPDATE_CHANNELS.getState]: true,
