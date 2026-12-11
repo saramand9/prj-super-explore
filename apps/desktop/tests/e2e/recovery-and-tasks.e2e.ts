@@ -130,10 +130,10 @@ test.describe('task progress and recovery', () => {
     await launch();
     await application.evaluate(({ clipboard, shell }) => {
       let copied = '';
-      clipboard.writeText = (text) => {
+      clipboard.writeText = async (text) => {
         copied = text;
       };
-      clipboard.readText = () => copied;
+      clipboard.readText = async () => copied;
       shell.openPath = async (path) => {
         (globalThis as { recoveryLogPath?: string }).recoveryLogPath = path;
         return '';

@@ -312,10 +312,10 @@ test.describe('product usability', () => {
     // Keep clipboard assertions inside the isolated Electron process.
     await application.evaluate(({ clipboard }) => {
       let copiedText = '';
-      clipboard.writeText = (text) => {
+      clipboard.writeText = async (text) => {
         copiedText = text;
       };
-      clipboard.readText = () => copiedText;
+      clipboard.readText = async () => copiedText;
     });
     await page.evaluate(() => document.addEventListener('copy', (event) => event.preventDefault()));
 
