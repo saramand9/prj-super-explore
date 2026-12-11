@@ -71,7 +71,8 @@ function useFolderListing(path: string, expanded: boolean, showHidden: boolean, 
 
     const unwatch = (id: string) => void ipc.invoke('file:unwatch', { watcherId: id }).catch(() => {});
     const stopWatching = () => {
-      if (timer) clearTimeout(timer);
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
       if (watcherId) {
         watchers.delete(watcherId);
         unwatch(watcherId);
@@ -139,9 +140,11 @@ function useFolderListing(path: string, expanded: boolean, showHidden: boolean, 
     };
 
     const scheduleRefresh = () => {
-      if (unavailable) return;
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(refresh, 150);
+      if (unavailable || timer !== undefined) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        refresh();
+      }, 150);
     };
 
     const unsubscribe = useFileStore.subscribe(({ left }, previous) => {

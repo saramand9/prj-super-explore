@@ -119,7 +119,7 @@ export function registerIpcHandlers(container: ServiceContainer): void {
         }
       },
       (err) => {
-        const win = BrowserWindow.getAllWindows()[0];
+        const win = windowSvc.getMainWindow();
         if (win && !win.isDestroyed()) {
           win.webContents.send('fs:watchError', {
             watcherId,
