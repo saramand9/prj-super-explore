@@ -317,6 +317,10 @@ export interface IpcChannels {
     req: { source?: string; message?: string; stack?: string };
     res: void;
   };
+  'app:copyText': {
+    req: { text: string };
+    res: void;
+  };
   'app:openLogs': {
     req: void;
     res: void;

@@ -7,15 +7,11 @@ type UpdateAction = 'check' | 'download' | 'install';
 
 export const useUpdateStore = create<{
   state: UpdateState | null;
-  open: boolean;
   error: string | null;
-  setOpen: (open: boolean) => void;
   run: (action: UpdateAction) => Promise<void>;
 }>((set) => ({
   state: null,
-  open: false,
   error: null,
-  setOpen: (open) => set({ open }),
   run: async (action) => {
     set({ error: null });
     try {

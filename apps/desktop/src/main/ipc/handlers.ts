@@ -17,7 +17,7 @@ import type { UpdateService } from '../services/update.service';
 import type { OperationGuard } from '../updates/operation-guard';
 
 import { readTextFile } from './text-preview';
-import { toIpcError, toIpcErrorInfo } from './ipc-errors';
+import { toIpcErrorInfo } from './ipc-errors';
 
 export function registerIpcHandlers(container: ServiceContainer): void {
   const file = container.get<FileService>('file');
@@ -119,7 +119,7 @@ export function registerIpcHandlers(container: ServiceContainer): void {
         }
       },
       (err) => {
-        const win = BrowserWindow.getAllWindows()[0];
+        const win = windowSvc.getMainWindow();
         if (win && !win.isDestroyed()) {
           win.webContents.send('fs:watchError', {
             watcherId,
@@ -323,6 +323,7 @@ export function registerIpcHandlers(container: ServiceContainer): void {
   ipcMain.handle('app:copyDiagnostics', (_event, payload) =>
     clipboard.writeText(diagnostics.snapshot(payload)),
   );
+  ipcMain.handle('app:copyText', (_event, { text }) => clipboard.writeText(text));
   ipcMain.handle('app:openLogs', async () => {
     const error = await shell.openPath(diagnostics.logDirectory);
     if (error) throw new Error(error);

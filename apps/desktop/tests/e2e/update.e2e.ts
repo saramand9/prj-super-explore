@@ -1,4 +1,4 @@
-import { test, expect, type ElectronApplication, type Page } from '@playwright/test';
+import { test, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { createServer, type Server } from 'node:http';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
@@ -11,6 +11,7 @@ const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
 test.describe('real NSIS updater transport and application UI', () => {
   let root: string, application: ElectronApplication, page: Page, server: Server;
+  let help: Locator, updates: Locator;
   let corrupt = false;
   let downloads = 0;
   let latestVersion = '1.0.3';
@@ -62,8 +63,10 @@ test.describe('real NSIS updater transport and application UI', () => {
     page = await application.firstWindow();
     await expect(page.getByTestId('workspace-menu-trigger')).toBeVisible();
     await page.getByRole('menubar').getByRole('menuitem', { name: '帮助', exact: true }).click();
-    await page.getByRole('menuitem', { name: '检查更新...', exact: true }).click();
-    await expect(page.getByRole('dialog', { name: 'Explore 更新' })).toBeVisible();
+    help = page.getByRole('dialog', { name: 'Explore 帮助', exact: true });
+    await help.getByRole('tab', { name: '版本与更新', exact: true }).click();
+    updates = help.getByRole('region', { name: '软件更新', exact: true });
+    await expect(updates).toBeVisible();
   });
 
   test.afterEach(async () => {
@@ -77,18 +80,29 @@ test.describe('real NSIS updater transport and application UI', () => {
   });
 
   test('requires download and install consent and saves preferences before installer handoff', async () => {
-    const dialog = page.getByRole('dialog', { name: 'Explore 更新' });
-    await dialog.getByRole('button', { name: '检查更新', exact: true }).click();
-    await expect(dialog.getByText('发现新版本', { exact: true })).toBeVisible();
+    await updates.getByRole('button', { name: '检查更新', exact: true }).click();
+    await expect(updates.getByText('发现新版本', { exact: true })).toBeVisible();
+    await expect(updates.getByText('v1.0.3', { exact: true })).toBeVisible();
+    await expect(updates.locator('details')).not.toHaveAttribute('open');
+    await updates.locator('summary').click();
+    await expect(
+      updates.getByText('更新来自 GitHub Releases。安装包未签名，下载时校验完整性。', { exact: true }),
+    ).toBeVisible();
     expect(downloads).toBe(0);
-    await dialog.getByRole('button', { name: '下载更新', exact: true }).click();
-    await expect(dialog.getByText('更新已下载', { exact: true })).toBeVisible();
+    await updates.getByRole('button', { name: '下载更新', exact: true }).click();
+    await expect(updates.getByText('更新已下载', { exact: true })).toBeVisible();
     expect(downloads).toBe(1);
     expect(await installed()).toBeUndefined();
-    await dialog.getByRole('button', { name: '稍后' }).click();
+    await updates.getByRole('button', { name: '稍后' }).click();
+    await expect(help).toBeHidden();
     await page.getByTitle('主题', { exact: true }).selectOption('linear');
     await page.getByTestId('update-badge').click();
-    await dialog.getByRole('button', { name: '重启并安装' }).click();
+    await expect(help).toBeVisible();
+    await expect(help.getByRole('tab', { name: '版本与更新', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await updates.getByRole('button', { name: '重启并安装' }).click();
     await expect.poll(installed).toEqual({ silent: false, restart: true });
     const preferences = JSON.parse(await readFile(join(root, '.profile/config/config.json'), 'utf8'));
     expect(preferences.theme).toBe('linear');
@@ -97,43 +111,38 @@ test.describe('real NSIS updater transport and application UI', () => {
     ).toBeGreaterThan(0);
   });
 
-  test('shows a successful up-to-date result separately from collapsed security notes', async () => {
+  test('shows a compact up-to-date result with a check action', async () => {
     latestVersion = '1.0.2';
-    const dialog = page.getByRole('dialog', { name: 'Explore 更新' });
-    await dialog.getByRole('button', { name: '检查更新', exact: true }).click();
-    await expect(dialog.getByText('已是最新版本 1.0.2', { exact: true })).toBeVisible();
-    await expect(dialog.getByRole('alert')).toHaveCount(0);
-    await expect(dialog.locator('details')).not.toHaveAttribute('open');
-    await dialog.locator('summary').click();
-    await expect(
-      dialog.getByText('下载会校验完整性，但不等于发布者签名验证。', { exact: true }),
-    ).toBeVisible();
+    await updates.getByRole('button', { name: '检查更新', exact: true }).click();
+    await expect(updates.getByText('已是最新版本', { exact: true })).toBeVisible();
+    await expect(help.getByText('v1.0.2', { exact: true })).toHaveCount(1);
+    await expect(updates.getByRole('alert')).toHaveCount(0);
+    await expect(updates.locator('details')).toHaveCount(0);
+    await expect(updates.getByRole('button', { name: '检查更新', exact: true })).toBeVisible();
   });
   test('rejects corrupted bytes and never exposes an install action', async () => {
     corrupt = true;
-    const dialog = page.getByRole('dialog', { name: 'Explore 更新' });
-    await dialog.getByRole('button', { name: '检查更新', exact: true }).click();
-    await dialog.getByRole('button', { name: '下载更新', exact: true }).click();
-    await expect(dialog.getByRole('alert')).toContainText('校验失败的安装包不会被执行');
-    await expect(dialog.getByRole('button', { name: '重启并安装' })).toHaveCount(0);
+    await updates.getByRole('button', { name: '检查更新', exact: true }).click();
+    await updates.getByRole('button', { name: '下载更新', exact: true }).click();
+    await expect(updates.getByRole('alert')).toContainText('校验失败的安装包不会被执行');
+    await expect(updates.getByRole('button', { name: '重启并安装' })).toHaveCount(0);
     expect(await installed()).toBeUndefined();
   });
 
   test('keeps the application running when workspace saving fails', async () => {
-    const dialog = page.getByRole('dialog', { name: 'Explore 更新' });
-    await dialog.getByRole('button', { name: '检查更新', exact: true }).click();
-    await dialog.getByRole('button', { name: '下载更新', exact: true }).click();
-    await expect(dialog.getByRole('button', { name: '重启并安装' })).toBeVisible();
+    await updates.getByRole('button', { name: '检查更新', exact: true }).click();
+    await updates.getByRole('button', { name: '下载更新', exact: true }).click();
+    await expect(updates.getByRole('button', { name: '重启并安装' })).toBeVisible();
     await application.evaluate(({ ipcMain }) => {
       ipcMain.removeHandler('space:save');
       ipcMain.handle('space:save', () => {
         throw new Error('Synthetic disk write failure');
       });
     });
-    await dialog.getByRole('button', { name: '重启并安装' }).click();
-    await expect(dialog.getByRole('alert')).toContainText('已取消安装');
+    await updates.getByRole('button', { name: '重启并安装' }).click();
+    await expect(updates.getByRole('alert')).toContainText('已取消安装');
     expect(await installed()).toBeUndefined();
-    await dialog.getByRole('button', { name: '稍后' }).click();
+    await updates.getByRole('button', { name: '稍后' }).click();
     const result = await page.evaluate(
       (directory) => window.explore.requests['file:mkdir']({ parentPath: directory, name: 'after-cancel' }),
       root,

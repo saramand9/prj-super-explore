@@ -4,6 +4,16 @@
   background: transparent;
 }
 
+.text-viewer {
+  container: text-viewer / inline-size;
+}
+
+@container text-viewer (max-width: 18rem) {
+  .text-viewer-action-label {
+    display: none;
+  }
+}
+
 /* Keywords */
 .hljs-keyword,
 .hljs-selector-tag,
@@ -134,20 +144,20 @@
 }
 
 .markdown-body h1 {
-  font-size: 1.6em;
+  font-size: 1.35em;
   border-bottom: 1px solid #2a2d36;
   padding-bottom: 0.3em;
 }
 .markdown-body h2 {
-  font-size: 1.4em;
+  font-size: 1.2em;
   border-bottom: 1px solid #2a2d36;
   padding-bottom: 0.25em;
 }
 .markdown-body h3 {
-  font-size: 1.2em;
+  font-size: 1.1em;
 }
 .markdown-body h4 {
-  font-size: 1.1em;
+  font-size: 1.05em;
 }
 
 .markdown-body p {

@@ -10,7 +10,13 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'fs';
-import type { AppSettings, AppearanceSettings, Bookmark, Space } from '@explore/shared';
+import {
+  normalizeWindowsDriveRoot,
+  type AppSettings,
+  type AppearanceSettings,
+  type Bookmark,
+  type Space,
+} from '@explore/shared';
 import type { Service, ServiceContainer } from '../service-container';
 
 const CONFIG_FILENAME = 'config.json';
@@ -80,6 +86,30 @@ function isPanelSnapshot(value: unknown): boolean {
         (tab.pinned === undefined || typeof tab.pinned === 'boolean'),
     )
   );
+}
+
+function normalizeSavedPanel(panel: Space['left']): Space['left'] {
+  return {
+    ...panel,
+    path: panel.path && normalizeWindowsDriveRoot(panel.path),
+    activeTabPath: panel.activeTabPath && normalizeWindowsDriveRoot(panel.activeTabPath),
+    activeTabId: panel.activeTabId ?? null,
+    tabs: panel.tabs.map((tab) => ({
+      ...tab,
+      path: normalizeWindowsDriveRoot(tab.path),
+      initialPath: normalizeWindowsDriveRoot(tab.initialPath || tab.path),
+    })),
+  };
+}
+
+function readSpaces(filepath: string): Space[] {
+  const parsed = JSON.parse(readFileSync(filepath, 'utf-8')) as unknown;
+  if (!isSpaceArray(parsed)) throw new Error('spaces.json does not contain a valid space array');
+  return parsed.map((space) => ({
+    ...space,
+    left: normalizeSavedPanel(space.left),
+    right: normalizeSavedPanel(space.right),
+  }));
 }
 
 function stringArray(value: unknown): value is string[] {
@@ -249,12 +279,9 @@ export class ConfigService implements Service {
     }
 
     try {
-      const parsed = JSON.parse(readFileSync(filepath, 'utf-8')) as unknown;
-      if (!isSpaceArray(parsed)) {
-        throw new Error('spaces.json does not contain a valid space array');
-      }
+      const spaces = readSpaces(filepath);
       this.spacesLoadFailed = false;
-      return parsed;
+      return spaces;
     } catch (err) {
       this.spacesLoadFailed = true;
       try {
@@ -317,8 +344,7 @@ export class ConfigService implements Service {
 
     for (const candidate of candidates) {
       try {
-        const parsed = JSON.parse(readFileSync(join(backupDir, candidate), 'utf-8')) as unknown;
-        if (isSpaceArray(parsed)) return parsed;
+        return readSpaces(join(backupDir, candidate));
       } catch {
         // Try the next backup.
       }

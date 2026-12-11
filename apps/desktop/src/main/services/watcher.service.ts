@@ -1,4 +1,6 @@
 import { watch } from 'fs';
+import { stat } from 'fs/promises';
+import { isAbsolute } from 'path';
 import type { Service } from '../service-container';
 
 interface WatcherEntry {
@@ -25,16 +27,39 @@ export class WatcherService implements Service {
       this.unwatch(watcherId);
     }
 
-    const watcher = watch(dirPath, { recursive: false }, (event, filename) => {
-      if (filename) {
-        cb(event, filename);
+    const isCurrent = () => this.watchers.get(watcherId)?.watcher === watcher;
+    const reportFailure = async (error: NodeJS.ErrnoException) => {
+      if (!isCurrent()) return;
+      this.unwatch(watcherId);
+      let failure = error;
+      // Windows can report deletion of a watched directory as EPERM.
+      if (process.platform === 'win32' && error.code === 'EPERM') {
+        await stat(dirPath).catch((cause: NodeJS.ErrnoException) => {
+          if (cause.code === 'ENOENT' || cause.code === 'ENOTDIR') failure = cause;
+        });
       }
-    });
+      if (failure.code !== 'ENOENT' && failure.code !== 'ENOTDIR') {
+        console.warn(`[watcher] failed for ${dirPath}:`, failure);
+      }
+      onError?.(failure);
+    };
 
-    watcher.on('error', (err) => {
-      console.warn(`[watcher] failed for ${dirPath}:`, err);
-      onError?.(err instanceof Error ? err : new Error(String(err)));
+    let checkingPath = false;
+    const watcher = watch(dirPath, { recursive: false }, (event, filename) => {
+      if (!isCurrent()) return;
+      if (filename && !isAbsolute(filename)) {
+        cb(event, filename);
+        return;
+      }
+      // Windows can repeatedly report the watched path itself as renamed after removal.
+      if (checkingPath) return;
+      checkingPath = true;
+      void stat(dirPath).then(() => {
+        checkingPath = false;
+        if (isCurrent()) cb(event, '');
+      }, reportFailure);
     });
+    watcher.on('error', reportFailure);
 
     this.watchers.set(watcherId, {
       path: dirPath,

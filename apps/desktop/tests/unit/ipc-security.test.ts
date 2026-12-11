@@ -43,6 +43,12 @@ describe('IPC request validation', () => {
       validateRequest('settings:saveAppearance', { theme: 'grafana', fontScale: 130, layoutMode: 'dual' }),
     ).not.toThrow();
   });
+  it('accepts plain clipboard text without allowing embedded nulls or extra fields', () => {
+    expect(() => validateRequest('app:copyText', { text: '首行\nsecond line' })).not.toThrow();
+    for (const payload of [{ text: 42 }, { text: 'a\0b' }, { text: 'plain', html: '<b>plain</b>' }]) {
+      expect(() => validateRequest('app:copyText', payload)).toThrow();
+    }
+  });
 });
 
 describe('renderer URL trust policy', () => {

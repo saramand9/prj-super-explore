@@ -3,10 +3,9 @@
  * 封装 window.explore 调用，提供类型安全的 API。
  */
 
-import type { IpcChannels, IpcErrorInfo, IpcEvents } from '@explore/shared';
+import { IPC_ERROR_PREFIX, type IpcChannels, type IpcErrorInfo, type IpcEvents } from '@explore/shared';
 
 type ExploreApi = Window['explore'];
-const IPC_ERROR_PREFIX = '__EXPLORE_IPC_ERROR__';
 
 const win = window as unknown as { explore?: ExploreApi };
 

@@ -1,31 +1,19 @@
-import { ArrowRight, ArrowRightLeft, Copy, FolderOpen, FolderPlus, Trash2 } from 'lucide-react';
+import { FolderPlus, Trash2 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { SpaceDropdown } from '../plugins/file-explorer/components/space-dropdown';
-import { deleteFiles, openFolder, runCommand, transferFiles, useFileCommandContext } from './file-commands';
+import { deleteFiles, runCommand, useFileCommandContext } from './file-commands';
 import { useFolderDialog } from './folder-name-dialog';
 
 export function Toolbar() {
   const context = useFileCommandContext();
   const folder = useFolderDialog();
-  const targetName =
-    context.targetPath
-      ?.replace(/[/\\]+$/, '')
-      .split(/[/\\]/)
-      .pop() || context.targetPath;
   return (
     <>
       <div data-testid="global-toolbar" role="toolbar" aria-label="文件操作" className="command-toolbar">
         <div className="command-toolbar__workspace">
           <SpaceDropdown />
         </div>
-        <div className="command-toolbar__group" role="group" aria-label="打开与创建">
-          <ToolbarButton
-            icon={FolderOpen}
-            label="打开"
-            title="打开文件夹 (Ctrl+O)"
-            primary
-            action={openFolder}
-          />
+        <div className="command-toolbar__group" role="group" aria-label="创建">
           <ToolbarButton
             icon={FolderPlus}
             label="新建文件夹"
@@ -33,32 +21,6 @@ export function Toolbar() {
             disabled={!context.canCreate}
             action={folder.open}
           />
-        </div>
-        <div className="command-toolbar__group" role="group" aria-label="跨栏整理">
-          <ToolbarButton
-            icon={Copy}
-            label={`复制到${context.targetLabel}`}
-            title={context.transferReason ?? `复制到${context.targetLabel}：${context.targetPath} (F5)`}
-            disabled={!!context.transferReason}
-            action={() => transferFiles('copy')}
-          />
-          <ToolbarButton
-            icon={ArrowRightLeft}
-            label={`移动到${context.targetLabel}`}
-            title={context.transferReason ?? `移动到${context.targetLabel}：${context.targetPath} (F6)`}
-            disabled={!!context.transferReason}
-            action={() => transferFiles('move')}
-          />
-          {context.mode === 'dual' && (
-            <span
-              data-testid="transfer-destination"
-              className="command-toolbar__destination"
-              title={context.targetPath ?? '尚未打开目标目录'}
-            >
-              <ArrowRight size={12} />
-              {targetName ?? '选择目标目录'}
-            </span>
-          )}
         </div>
         <div className="command-toolbar__group" role="group" aria-label="移除">
           <ToolbarButton
@@ -92,7 +54,6 @@ function ToolbarButton({
   title,
   action,
   disabled,
-  primary,
   danger,
 }: {
   icon: LucideIcon;
@@ -100,12 +61,11 @@ function ToolbarButton({
   title: string;
   action: () => void | Promise<void>;
   disabled?: boolean;
-  primary?: boolean;
   danger?: boolean;
 }) {
   return (
     <button
-      className={`command-button${primary ? ' command-button--primary' : ''}${danger ? ' command-button--danger' : ''}`}
+      className={`command-button${danger ? ' command-button--danger' : ''}`}
       aria-label={label}
       title={title}
       disabled={disabled}

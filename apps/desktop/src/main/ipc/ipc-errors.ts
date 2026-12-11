@@ -1,5 +1,4 @@
-import type { IpcChannels, IpcErrorCode, IpcErrorInfo } from '@explore/shared';
-const IPC_ERROR_PREFIX = '__EXPLORE_IPC_ERROR__';
+import { IPC_ERROR_PREFIX, type IpcChannels, type IpcErrorCode, type IpcErrorInfo } from '@explore/shared';
 
 export function createIpcCodedError(code: IpcErrorCode, message: string, path?: string): Error {
   const err = new Error(message) as Error & { code?: IpcErrorCode; path?: string };
@@ -8,8 +7,8 @@ export function createIpcCodedError(code: IpcErrorCode, message: string, path?: 
   return err;
 }
 
-export function toIpcError(channel: keyof IpcChannels, err: unknown): Error {
-  return new Error(`${IPC_ERROR_PREFIX}${encodeIpcErrorInfo(toIpcErrorInfo(channel, err))}`);
+export function encodeIpcError(info: IpcErrorInfo): string {
+  return `${IPC_ERROR_PREFIX}b64:${Buffer.from(JSON.stringify(info), 'utf8').toString('base64url')}`;
 }
 
 export function toIpcErrorInfo(channel: keyof IpcChannels, err: unknown): IpcErrorInfo {
@@ -32,10 +31,6 @@ export function toIpcErrorInfo(channel: keyof IpcChannels, err: unknown): IpcErr
     path,
     details,
   };
-}
-
-function encodeIpcErrorInfo(info: IpcErrorInfo): string {
-  return `b64:${Buffer.from(JSON.stringify(info), 'utf8').toString('base64url')}`;
 }
 
 function mapErrorCode(channel: keyof IpcChannels, nativeCode?: string): IpcErrorCode {

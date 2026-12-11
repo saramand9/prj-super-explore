@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react';
-import { CheckCircle2, CircleAlert, Download, Info, Loader2 } from 'lucide-react';
+import { useEffect } from 'react';
+import { CheckCircle2, ChevronRight, CircleAlert, Loader2 } from 'lucide-react';
 import { UPDATE_CHANNELS, type UpdateStatus } from '@explore/shared';
 import { ipc } from '../framework/bridge/ipc-client';
 import { connectUpdates, isPreparingUpdate, useUpdateStore } from '../framework/store/update-store';
@@ -7,7 +7,7 @@ import { saveBeforeUpdate } from './update-persistence';
 
 const LABELS: Record<UpdateStatus, string> = {
   disabled: '开发模式不检查更新',
-  idle: '暂无更新',
+  idle: '尚未检查更新',
   checking: '正在检查更新…',
   available: '发现新版本',
   downloading: '正在下载安装包…',
@@ -17,8 +17,15 @@ const LABELS: Record<UpdateStatus, string> = {
   error: '更新未完成',
 };
 
-export function UpdateCenter() {
-  const { state, setOpen } = useUpdateStore();
+const ACTIONS: Partial<Record<UpdateStatus, { action: 'check' | 'download' | 'install'; label: string }>> = {
+  idle: { action: 'check', label: '检查更新' },
+  error: { action: 'check', label: '检查更新' },
+  available: { action: 'download', label: '下载更新' },
+  downloaded: { action: 'install', label: '重启并安装' },
+};
+
+export function UpdateCenter({ onOpenHelp }: { onOpenHelp: () => void }) {
+  const state = useUpdateStore((store) => store.state);
   const busy = state?.status === 'preparing' || state?.status === 'installing';
 
   useEffect(() => {
@@ -49,13 +56,13 @@ export function UpdateCenter() {
       {showBadge && (
         <button
           className="mx-2 rounded px-2 py-0.5 text-xs text-accent hover:bg-accent/10"
-          onClick={() => setOpen(true)}
+          onClick={onOpenHelp}
+          aria-haspopup="dialog"
           data-testid="update-badge"
         >
           {state.status === 'downloading' ? `下载 ${Math.floor(state.percent ?? 0)}%` : LABELS[state.status]}
         </button>
       )}
-      <UpdateDialog />
       {busy && (
         <div
           role="status"
@@ -68,123 +75,94 @@ export function UpdateCenter() {
   );
 }
 
-function UpdateDialog() {
-  const { state, open, setOpen, run } = useUpdateStore();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const busy = state?.status === 'preparing' || state?.status === 'installing';
-  useEffect(() => {
-    if (open && !dialog.current?.open) dialog.current?.showModal();
-    if (!open && dialog.current?.open) dialog.current.close();
-  }, [open]);
-  return (
-    <dialog
-      ref={dialog}
-      aria-labelledby="update-title"
-      className="update-dialog m-auto w-[460px] max-w-[90vw] rounded-xl border border-border bg-surface-light p-6 text-text-primary shadow-2xl backdrop:bg-black/60"
-      aria-modal={open ? true : undefined}
-      onCancel={(event) => {
-        if (busy) event.preventDefault();
-        else setOpen(false);
-      }}
-      onKeyDown={(event) => event.stopPropagation()}
-      onClose={() => setOpen(false)}
-    >
-      <h2 id="update-title" className="text-lg font-semibold">
-        Explore 更新
-      </h2>
-      <p className="mt-1 text-xs text-text-secondary">GitHub Releases · 正式版本 · 手动确认安装</p>
-      <UpdateDetails />
-      <details className="update-dialog__notes">
-        <summary>
-          安装与安全说明 <span>安装包未签名</span>
-        </summary>
-        <ul>
-          <li>下载会校验完整性，但不等于发布者签名验证。</li>
-          <li>安装前先保存工作空间和设置；文件操作未完成时不会重启。</li>
-          <li>关闭应用不会自动安装更新，安装始终由你确认。</li>
-        </ul>
-      </details>
-      <div className="mt-5 flex justify-end gap-2 text-sm">
-        <button
-          autoFocus
-          className="rounded border border-border px-3 py-1.5 disabled:opacity-50"
-          disabled={busy}
-          onClick={() => setOpen(false)}
-        >
-          稍后
-        </button>
-        {state && ['idle', 'error'].includes(state.status) && (
-          <button className="rounded bg-accent px-3 py-1.5 text-white" onClick={() => void run('check')}>
-            检查更新
-          </button>
-        )}
-        {state?.status === 'available' && (
-          <button className="rounded bg-accent px-3 py-1.5 text-white" onClick={() => void run('download')}>
-            下载更新
-          </button>
-        )}
-        {state?.status === 'downloaded' && (
-          <button className="rounded bg-accent px-3 py-1.5 text-white" onClick={() => void run('install')}>
-            重启并安装
-          </button>
-        )}
-      </div>
-    </dialog>
-  );
-}
+export function UpdatePanel({ onDefer }: { onDefer: () => void }) {
+  const { state, error, run } = useUpdateStore();
+  const status = state?.status;
+  const primary = status && ACTIONS[status];
+  const canDefer = status === 'available' || status === 'downloaded';
+  const checkedAt = state?.checkedAt;
+  const current = status === 'idle' && !!checkedAt;
+  const ready = current || status === 'downloaded';
+  const busy =
+    (!state && !error) || status === 'checking' || status === 'preparing' || status === 'installing';
+  const message = error ?? state?.message;
+  const availableVersion = (canDefer || status === 'downloading') && state?.availableVersion;
+  const Icon = ready ? CheckCircle2 : busy ? Loader2 : null;
+  const label = current
+    ? '已是最新版本'
+    : status
+      ? LABELS[status]
+      : error
+        ? '无法读取更新状态'
+        : '正在读取更新状态…';
 
-function UpdateDetails() {
-  const { state, error } = useUpdateStore();
-  const current = state?.status === 'idle' && !!state.checkedAt;
-  const Icon =
-    error || state?.status === 'error'
-      ? CircleAlert
-      : current
-        ? CheckCircle2
-        : state?.status === 'checking' || state?.status === 'preparing'
-          ? Loader2
-          : state?.availableVersion
-            ? Download
-            : Info;
-  const label = state
-    ? current
-      ? `已是最新版本 ${state.currentVersion}`
-      : state.status === 'idle'
-        ? '尚未检查更新'
-        : LABELS[state.status]
-    : '正在读取更新状态…';
   return (
-    <div
-      className={`update-dialog__status${current ? ' update-dialog__status--current' : ''}`}
-      aria-live="polite"
-    >
-      <div className="update-dialog__result">
-        <Icon size={24} strokeWidth={1.6} aria-hidden="true" />
-        <p>{label}</p>
+    <section className="help-section" aria-labelledby="help-update-title">
+      <div className="help-update__row">
+        <div>
+          <h3 id="help-update-title" className="help-section__title">
+            软件更新
+          </h3>
+          <p className={`help-update__status${ready ? ' help-update__status--ready' : ''}`} role="status">
+            {Icon && (
+              <Icon
+                size={16}
+                strokeWidth={1.7}
+                className={busy ? 'motion-safe:animate-spin' : ''}
+                aria-hidden="true"
+              />
+            )}
+            <span>{label}</span>
+            {availableVersion && <span className="font-mono">v{availableVersion}</span>}
+          </p>
+          {current && <p className="help-update__checked">最近检查 {new Date(checkedAt).toLocaleString()}</p>}
+        </div>
+        {primary && (
+          <div className="help-update__actions">
+            {canDefer && (
+              <button type="button" className="command-button" onClick={onDefer}>
+                稍后
+              </button>
+            )}
+            <button
+              type="button"
+              className="command-button command-button--primary"
+              aria-describedby={canDefer ? 'help-update-unsigned' : undefined}
+              onClick={() => void run(primary.action)}
+            >
+              {primary.label}
+            </button>
+          </div>
+        )}
       </div>
-      <p>当前版本：{state?.currentVersion ?? '读取中…'}</p>
-      {state?.availableVersion && <p className="mt-1">可用版本：{state.availableVersion}</p>}
       {state?.status === 'downloading' && (
-        <>
-          <progress
-            aria-label="更新下载进度"
-            className="mt-3 h-2 w-full accent-accent"
-            max={100}
-            value={state.percent ?? 0}
-          />
-          <p className="mt-1 text-xs">{Math.floor(state.percent ?? 0)}%</p>
-        </>
+        <div className="help-update__progress">
+          <progress aria-label="更新下载进度" max={100} value={state.percent ?? 0} />
+          <span>{Math.floor(state.percent ?? 0)}%</span>
+        </div>
       )}
-      {state?.checkedAt && (
-        <p className="mt-2 text-xs text-text-secondary">
-          最近检查：{new Date(state.checkedAt).toLocaleString()}
+      {canDefer && (
+        <details className="help-update__notes">
+          <summary>
+            <ChevronRight size={14} className="help-disclosure-chevron" aria-hidden="true" />
+            <span>安装说明</span>
+            <span id="help-update-unsigned" className="help-update__unsigned">
+              安装包未签名
+            </span>
+          </summary>
+          <ul>
+            <li>更新来自 GitHub Releases。安装包未签名，下载时校验完整性。</li>
+            <li>安装前会保存工作空间和设置。文件操作结束后才能重启。</li>
+            <li>重启并安装由你确认。</li>
+          </ul>
+        </details>
+      )}
+      {message && (
+        <p role="alert" className="help-update__error">
+          <CircleAlert size={16} aria-hidden="true" />
+          <span>{message}</span>
         </p>
       )}
-      {(state?.message || error) && (
-        <p role="alert" className="mt-3 text-xs text-amber-400">
-          {error ?? state?.message}
-        </p>
-      )}
-    </div>
+    </section>
   );
 }
