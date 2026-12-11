@@ -179,6 +179,38 @@ test.describe('product usability', () => {
     }
   });
 
+  test('moves the highlighted underline between pinned tabs as the selection changes', async () => {
+    const left = page.locator('[data-panel-side="left"]');
+    const tab = (name: string) =>
+      left.locator('[data-explorer-tab-active]').filter({ hasText: new RegExp(`^${name}$`) });
+    for (const name of ['trees', 'graphs']) {
+      const path = join(source, name);
+      await mkdir(path);
+      await openFolderTab('left', path);
+      await tab(name).click({ button: 'right' });
+      await left.getByRole('button', { name: '固定标签', exact: true }).click();
+      await expect(tab(name).locator('.lucide-pin')).toBeVisible();
+    }
+
+    const trees = tab('trees');
+    const graphs = tab('graphs');
+    const theme = page.getByTitle('主题', { exact: true });
+    const underlineHeight = (name: string) =>
+      tab(name).evaluate((element) => getComputedStyle(element, '::after').height);
+    for (const option of ['grafana', 'quantum', 'glass', 'linear']) {
+      await theme.selectOption(option);
+      await trees.click();
+      await graphs.hover();
+      await expect.poll(() => underlineHeight('trees')).toBe('2px');
+      await expect.poll(() => underlineHeight('graphs')).toBe('auto');
+      await expect(graphs).toHaveCSS('border-bottom-width', '0px');
+      await graphs.click();
+      await expect.poll(() => underlineHeight('graphs')).toBe('2px');
+      await expect.poll(() => underlineHeight('trees')).toBe('auto');
+      await expect(trees).toHaveCSS('border-bottom-width', '0px');
+    }
+  });
+
   test('keeps file names readable at default size and scales columns for narrow panels', async ({}, testInfo) => {
     const left = page.locator('[data-panel-side="left"]');
     for (const name of ['README.md', 'package.json']) {

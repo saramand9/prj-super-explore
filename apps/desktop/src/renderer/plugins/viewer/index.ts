@@ -13,7 +13,6 @@ const manifest = {
       {
         id: 'text-viewer',
         title: 'Text Viewer',
-        icon: '📄',
       },
     ],
     commands: [{ id: 'viewer.open', title: 'Open with Viewer', category: 'View' }],

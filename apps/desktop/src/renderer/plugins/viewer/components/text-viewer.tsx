@@ -104,6 +104,7 @@ function parseCsv(content: string): string[][] {
 export function TextViewer({ side }: { side: 'left' | 'right' }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const filePath = useLayoutStore((s) => s.layout[side].path);
+  const fontScale = useLayoutStore((s) => s.fontScale);
   const content = useViewerStore((s) => s[side].content);
   const loading = useViewerStore((s) => s[side].loading);
   const error = useViewerStore((s) => s[side].error);
@@ -174,10 +175,15 @@ export function TextViewer({ side }: { side: 'left' | 'right' }) {
   const virtualizer = useVirtualizer({
     count: sourceLines.length,
     getScrollElement: () => containerRef.current,
-    estimateSize: () => 23,
+    // leading-4 sets a 1rem line height. Wrapped lines are measured individually.
+    estimateSize: () => (16 * fontScale) / 100,
     measureElement: (el) => el.getBoundingClientRect().height,
     overscan: 20,
   });
+
+  useEffect(() => {
+    virtualizer.measure();
+  }, [fontScale, virtualizer]);
 
   const isSearchHighlightForFile =
     !!filePath && !!searchHighlight && normalizePath(searchHighlight.filePath) === normalizePath(filePath);
@@ -416,14 +422,14 @@ export function TextViewer({ side }: { side: 'left' | 'right' }) {
       >
         {showPreview ? (
           <div
-            className="p-6 text-sm text-text-primary leading-relaxed markdown-body"
+            className="p-6 text-xs text-text-primary leading-relaxed markdown-body"
             dangerouslySetInnerHTML={{ __html: previewHtml }}
           />
         ) : isCsvFile && csvRows && csvRows.length > 0 && !showSearchSource ? (
           <CsvTable rows={csvRows} />
         ) : (
           <div
-            className="relative font-mono text-sm leading-relaxed py-4"
+            className="relative font-mono text-[0.625rem] leading-4 py-4"
             style={{ height: `${virtualizer.getTotalSize()}px` }}
           >
             {virtualizer.getVirtualItems().map((vItem) => {
@@ -442,7 +448,7 @@ export function TextViewer({ side }: { side: 'left' | 'right' }) {
                   data-index={i}
                   className="absolute left-0 w-full grid"
                   style={{
-                    gridTemplateColumns: colWidth + ' 1fr',
+                    gridTemplateColumns: `${colWidth} minmax(0, 1fr)`,
                     transform: `translateY(${vItem.start}px)`,
                   }}
                 >

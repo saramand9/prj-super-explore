@@ -47,6 +47,16 @@
   box-sizing: border-box;
 }
 
+[data-explorer-tab-active="true"]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
 html,
 body,
 #root {
@@ -188,7 +198,7 @@ code,
 }
 
 /* Glass theme — tab active state */
-.theme-glass [class*="bg-surface-light"][class*="rounded-t"] {
+.theme-glass [data-explorer-tab-active="true"] {
   background: rgba(30, 30, 60, 0.8);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -323,11 +333,10 @@ body.theme-quantum::before {
 }
 
 /* 激活标签页 */
-.theme-quantum [class*="bg-surface-light"][class*="rounded-t"] {
+.theme-quantum [data-explorer-tab-active="true"] {
   background: rgba(24, 22, 52, 0.85);
   backdrop-filter: blur(16px) saturate(1.3);
   -webkit-backdrop-filter: blur(16px) saturate(1.3);
-  border-bottom: 2px solid var(--accent);
   box-shadow: 0 -2px 12px rgba(139, 108, 255, 0.06);
 }
 
@@ -425,14 +434,8 @@ body.theme-quantum::before {
   border-color: var(--border-color);
 }
 
-/* 激活标签页 — 橙色底部指示 */
-.theme-grafana [class*="bg-surface-light"][class*="rounded-t"] {
-  border-bottom: 2px solid var(--accent);
-  background: var(--bg-surface-elevated);
-}
-
 /* 标签页 hover */
-.theme-grafana [class*="bg-surface-light"][class*="rounded-t"]:hover {
+.theme-grafana [data-explorer-tab-active="true"]:hover {
   background: var(--bg-surface-hover);
 }
 
